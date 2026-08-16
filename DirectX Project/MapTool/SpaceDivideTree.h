@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DXCore/MapDocument.h"
+
 class SectionNode;
 class Terrain;
 class RenderMgr;
@@ -24,6 +26,7 @@ public:
 	// temp : for debug
 	std::shared_ptr<DebugDrawer> debugDraw;
 private:
+	UINT mainShaderPass = 0;
 	// update
 	void FindDrawNode();
 	void UpdateVertexList(std::shared_ptr<SectionNode> pNode);
@@ -38,8 +41,10 @@ private:
 public:
 	void UpdateVertex(std::vector<SHORT> updateNodeIdxList);
 	void SaveScene(std::wstring sceneFilePath);
+	std::vector<dx::MapObjectRecord> ExportObjects() const;
+	bool ImportObjects(const std::vector<dx::MapObjectRecord>& records);
 
-	void SpawnObject(Vector3& spawnPoint);
+	void SpawnObject(const Vector3& spawnPoint);
 	void ShowObjectUI();
 
 	void ObjectPicking(Ray& ray);
@@ -47,7 +52,8 @@ public:
 
 	void Init(std::shared_ptr<Terrain> owner);
 	void Update();
-	void Render();
+	void Render(const RenderContext& context = {});
+	void SetMainShaderPass(UINT pass) { mainShaderPass = pass; }
 
 	SpaceDivideTree();
 	~SpaceDivideTree();

@@ -35,6 +35,7 @@ public:
 	TweenDesc& GetTweenDesc() { return tweenDesc; }
 	std::wstring GetModelName() const;
 	InstanceID GetInstanceID() const;
+	std::shared_ptr<Model>& GetModel() { return model; }
 	std::shared_ptr<Shader>& GetShader() { return shader; }
 
 	void RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer);

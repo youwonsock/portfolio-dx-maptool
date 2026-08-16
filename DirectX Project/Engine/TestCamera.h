@@ -7,6 +7,7 @@ class TestCamera : public Camera
 private:
 	float speed = 100.0f;
 	float rotationSpeed = 90.0f;
+	bool uiVisible = true;
 
 	ImGuiWindowFlags window_flags = 0;
 
@@ -22,5 +23,6 @@ public:
 	virtual void BeginPlay()	override;
 	virtual void Update()		override;
 	virtual void PostUpdate()	override;
+	void SetUiVisible(bool visible) { uiVisible = visible; }
 };
 

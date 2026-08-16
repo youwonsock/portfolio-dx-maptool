@@ -1,5 +1,8 @@
 #pragma once
 
+#include "DXCore/MapDocument.h"
+#include "PortfolioShowcase.h"
+
 class SpaceDivideTree;
 class Picking;
 class HeightMap;
@@ -31,10 +34,33 @@ private:
 		float heightScale = 1;
 		int rowNum = 129;
 		int colNum = 129;
-		float devideTreeDepth = 2;
+		int devideTreeDepth = 2;
 		float cellDistance = 1;
 	};
 	MapDataDesc mapDataDesc;
+	std::filesystem::path currentMapPath;
+	std::string baseTextureAssetId = "TEX_Terrain_Grass";
+	std::string statusMessage;
+	std::wstring initialMapPath;
+	bool ready = false;
+	PortfolioShowcaseMode showcaseMode = PortfolioShowcaseMode::None;
+	std::uint32_t showcaseFrame = 0;
+	bool showcaseDebugPrepared = false;
+	bool showcasePickFound = false;
+	Vector3 showcasePickPoint = Vector3::Zero;
+	float showcasePickDistance = 0.0f;
+	UINT showcasePickNode = 0;
+	bool showcaseRoundTripPassed = false;
+	std::uintmax_t showcaseRoundTripBytes = 0;
+	std::string showcaseRoundTripStatus;
+	PortfolioEvidenceView evidenceView = PortfolioEvidenceView::QuadTree;
+	PortfolioEvidenceView preparedEvidenceView = PortfolioEvidenceView::Count;
+	std::uint32_t evidenceFrame = 0;
+	bool showEvidenceInspector = true;
+	bool evidencePickFound = false;
+	Vector3 evidencePickPoint = Vector3::Zero;
+	float evidencePickDistance = 0.0f;
+	UINT evidencePickNode = 0;
 
 public:
 	UINT rowNum;
@@ -80,12 +106,25 @@ private:
 	void CalcFaceNormals();
 	Vector3 ComputeFaceNormal(DWORD dwIndex0, DWORD dwIndex1, DWORD dwIndex2);
 	void CreateLeafNodeIndexList();
+	Cube ComputeTerrainBounds() const;
 
 	// calc function
 	void CalcVertexColor(Vector3 vLightDir);
 
-	void SaveMapData(std::wstring mapDataPath);
-	void LoadMapData(std::wstring mapDataPath);
+	bool SaveMapData(const std::wstring& mapDataPath);
+	bool LoadMapData(const std::wstring& mapDataPath);
+	dx::MapDocument BuildDocument() const;
+	void ConfigureShowcaseAssets();
+	void ConfigureCinematicAnimations();
+	void UpdateShowcaseDebug();
+	void DrawShowcaseOverlay();
+	void RunShowcaseRoundTrip();
+	void UpdateEvidenceDebug(bool force = false);
+	void DrawEvidenceInspector();
+	void DrawEvidenceDetails(PortfolioEvidenceView view);
+	void DrawNodeMiniMap(PortfolioEvidenceView view);
+	void ApplyEvidenceCameraPreset();
+	void SetEvidenceView(PortfolioEvidenceView view);
 
 public:
 	void Init() override;
@@ -93,7 +132,9 @@ public:
 	void PostUpdate() override;
 	void Render() override;
 
-	Terrain();
+	bool IsReady() const { return ready; }
+	explicit Terrain(std::wstring initialMapPath = L"",
+		PortfolioShowcaseMode mode = PortfolioShowcaseMode::None);
 	~Terrain();
 };
 

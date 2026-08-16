@@ -63,7 +63,7 @@ void RenderDemo::Init()
 	{
 		std::shared_ptr<Material> material = std::make_shared<Material>();
 		material->SetShader(shader);
-		auto texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"../../Res/Textures/Chim/YellowLemonChim.png");
+		auto texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"Textures/Chim/YellowLemonChim.png");
 		material->SetDiffuseMap(texture); 
 
 		MaterialDesc& desc = material->GetMaterialDesc();

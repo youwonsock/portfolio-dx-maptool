@@ -20,7 +20,7 @@ PNCTOutput VS(PNCTVertex input)
     output.uv = input.uv;
 	output.normal = input.normal;
     
-    float depth = output.position.z * 1.0f / (1300.0f - 1.0f) + -1.0f / (1300.0f - 1.0f);
+    float depth = output.position.z / output.position.w;
     output.color = float4(depth, depth, depth, 1);  // depth value
     
     output.shadow = mul(worldPosition, ShadowViewProjection);
@@ -43,10 +43,10 @@ float4 PS(PNCTOutput input) : SV_TARGET
     result = lerp(result, texColor3, alpha.b);
     result = lerp(result, texColor4, alpha.a);
 	
-    float val = dot(normalize(input.normal), -GlobalLight.direction);
+    float val = 0.28f + 0.72f * saturate(dot(normalize(input.normal), -normalize(GlobalLight.direction)));
     result = result * val * GlobalLight.diffuse;
     
-    return result * GetAlbedo(input.uv, input.shadow);
+    return result * GetShadowFactor(input.shadow);
 }
 
 float4 PS_RED(PNCTOutput input) : SV_TARGET

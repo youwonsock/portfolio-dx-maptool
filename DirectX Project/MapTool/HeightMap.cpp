@@ -1,150 +1,161 @@
 #include "pch.h"
 #include "HeightMap.h"
 
+#include <bit>
+#include <limits>
+
 bool HeightMap::CheckSquare(int n)
 {
-	return 	(n & (n - 1)) == 0;
+	return n > 0 && std::has_single_bit(static_cast<unsigned int>(n));
 }
 
 int HeightMap::ResizeMap(int n)
 {
-	int result = 0;
-	int N = 2;
-
-	while (N < n)
-	{
-		result = N;
-		N *= 2;
-	}
-
-	return result + 1;
+	if (n <= 3)
+		return 3;
+	unsigned int cells = static_cast<unsigned int>(n - 1);
+	unsigned int power = 1;
+	while ((power << 1u) <= cells)
+		power <<= 1u;
+	return static_cast<int>(power + 1u);
 }
 
 float HeightMap::GetHeightByRowCol(int row, int col)
 {
-	return heightList[row * rowNum + col] * heightScale;
+	if (row < 0 || col < 0 || static_cast<UINT>(row) >= rowNum || static_cast<UINT>(col) >= colNum)
+		return 0.0f;
+	return heightList[static_cast<size_t>(row) * colNum + col];
 }
 
 float HeightMap::GetHeightByIdx(UINT index)
 {
-	return heightList[index] * heightScale;
+	return index < heightList.size() ? heightList[index] : 0.0f;
 }
 
-void HeightMap::Init(UINT& rowNum, UINT& colNum, float heightScale, std::wstring heightMapTexturePath)
+bool HeightMap::SetWorldHeights(UINT newRowNum, UINT newColNum, const std::vector<float>& worldHeights)
 {
-	if(heightMapTexture == nullptr)
+	const auto expected = static_cast<size_t>(newRowNum) * newColNum;
+	if (newRowNum != newColNum || !CheckSquare(static_cast<int>(newRowNum - 1u)) ||
+		worldHeights.size() != expected ||
+		std::any_of(worldHeights.begin(), worldHeights.end(), [](float value) { return !std::isfinite(value); }))
+		return false;
+
+	rowNum = newRowNum;
+	colNum = newColNum;
+	heightList = worldHeights;
+	if (!heightMapTexture)
 		heightMapTexture = std::make_shared<Texture>();
+	heightMapTexture->CreateTexture(static_cast<int>(colNum), static_cast<int>(rowNum));
+	return true;
+}
 
-	if (heightMapTexture->Load(heightMapTexturePath))
+bool HeightMap::Init(UINT& requestedRowNum, UINT& requestedColNum, float scale,
+	const std::wstring& heightMapTexturePath, const std::vector<float>* embeddedWorldHeights)
+{
+	if (!heightMapTexture)
+		heightMapTexture = std::make_shared<Texture>();
+	importHeightScale = std::isfinite(scale) && scale > 0.0f ? scale : 1.0f;
+
+	if (embeddedWorldHeights)
 	{
-		Vector2 size = heightMapTexture->GetSize();
-		auto& info = heightMapTexture->GetInfo();
-		auto mData = info->GetMetadata();
-		auto images = info->GetImages();
+		if (!SetWorldHeights(requestedRowNum, requestedColNum, *embeddedWorldHeights))
+			return false;
+		requestedRowNum = rowNum;
+		requestedColNum = colNum;
+		return true;
+	}
 
-		if (!CheckSquare(mData.width - 1))
-			mData.width = ResizeMap(mData.width);
-		if (!CheckSquare(mData.height - 1))
-			mData.height = ResizeMap(mData.height);
-
-		this->rowNum = rowNum = mData.height;
-		this->colNum = colNum = mData.width;
-		this->heightScale = heightScale;
-
-		heightList.resize(rowNum * colNum);
-		UCHAR* pTexels = (UCHAR*)images->pixels;
-
-		for (UINT i = 0; i < rowNum; i++)
+	if (!heightMapTexturePath.empty() && heightMapTexture->Load(heightMapTexturePath))
+	{
+		const auto info = heightMapTexture->GetInfo();
+		const auto metadata = info->GetMetadata();
+		const auto* image = info->GetImage(0, 0, 0);
+		if (image && image->pixels && image->rowPitch >= metadata.width * 4u)
 		{
-			UINT rowStart = i * images->rowPitch;
-			for (UINT j = 0; j < colNum; j++)
+			UINT target = static_cast<UINT>(std::min(metadata.width, metadata.height));
+			if (metadata.width != metadata.height || !CheckSquare(static_cast<int>(target - 1u)))
+				target = static_cast<UINT>(ResizeMap(static_cast<int>(target)));
+			rowNum = colNum = target;
+			heightList.resize(static_cast<size_t>(target) * target);
+
+			for (UINT row = 0; row < target; ++row)
 			{
-				UINT colStart = j * 4;
-				UINT uRed = pTexels[rowStart + colStart + 0];
-				heightList[i * mData.width + j] = (float)uRed;
+				const size_t sourceRow = static_cast<size_t>(row) * (metadata.height - 1u) / (target - 1u);
+				const BYTE* source = image->pixels + sourceRow * image->rowPitch;
+				for (UINT col = 0; col < target; ++col)
+				{
+					const size_t sourceCol = static_cast<size_t>(col) * (metadata.width - 1u) / (target - 1u);
+					heightList[static_cast<size_t>(row) * target + col] =
+						static_cast<float>(source[sourceCol * 4u]) * importHeightScale;
+				}
 			}
+			requestedRowNum = requestedColNum = target;
+			return true;
 		}
 	}
-	else
+
+	if (requestedRowNum != requestedColNum || !CheckSquare(static_cast<int>(requestedRowNum - 1u)))
 	{
-		if (!CheckSquare(rowNum - 1))
-			this->rowNum = rowNum = ResizeMap(rowNum);
-		else
-			this->rowNum = rowNum;
-		if (!CheckSquare(colNum - 1))
-			this->colNum = colNum = ResizeMap(colNum);
-		else
-			this->colNum = colNum;
-
-		heightMapTexture->CreateTexture(rowNum, colNum);
-
-		heightList.resize(rowNum * colNum);
-
-		for (UINT i = 0; i < heightList.size(); i++)
-			heightList[i] = 0.0f;
+		const auto dimension = static_cast<UINT>(ResizeMap(static_cast<int>(std::min(requestedRowNum, requestedColNum))));
+		requestedRowNum = requestedColNum = dimension;
 	}
+	rowNum = requestedRowNum;
+	colNum = requestedColNum;
+	heightMapTexture->CreateTexture(static_cast<int>(colNum), static_cast<int>(rowNum));
+	heightList.assign(static_cast<size_t>(rowNum) * colNum, 0.0f);
+	return true;
 }
 
 void HeightMap::ShowUI()
 {
-	ImGui::SliderFloat("Height Scale", &changeHeight, -100, 100);
-
+	ImGui::SliderFloat("Height delta", &changeHeight, -100.0f, 100.0f);
 	for (int i = 0; i < 5; ++i)
 		ImGui::Spacing();
 
 	ImGui::Text("Height Mode");
 	if (ImGui::RadioButton("Round", mode == HeightMode::Mode_Round))
-	{
 		mode = HeightMode::Mode_Round;
-	}ImGui::SameLine();
+	ImGui::SameLine();
 	if (ImGui::RadioButton("Flat", mode == HeightMode::Mode_Flat))
-	{
 		mode = HeightMode::Mode_Flat;
-	}ImGui::SameLine();
 }
 
-void HeightMap::UpdateVertexHeight(std::vector<PNCTVertex>& vertexList, std::vector<UINT>& updateIdxList, Vector3 centerPos, float brushSize)
+void HeightMap::UpdateVertexHeight(std::vector<PNCTVertex>& vertexList,
+	std::vector<UINT>& updateIdxList, Vector3 centerPos, float brushSize)
 {
-	float distance = 0.0f;
-	float deltaTime = TimeManager::GetInstance().GetDeltaTime();
-
-	Vector2 center = Vector2(centerPos.x, centerPos.z);
-	for (UINT i : updateIdxList)
+	if (brushSize <= 0.0f)
+		return;
+	const float deltaTime = static_cast<float>(TimeManager::GetInstance().GetDeltaTime());
+	const Vector2 center(centerPos.x, centerPos.z);
+	for (const UINT index : updateIdxList)
 	{
-		distance = (Vector2(vertexList[i].position.x, vertexList[i].position.z) - center).Length();
-		distance = (distance / brushSize);
-		distance = -(distance - 1);
-
-
-		switch (mode)
-		{
-		case HeightMode::Mode_Round:
-			vertexList[i].position.y += (distance * changeHeight * deltaTime);
-			break;
-		case HeightMode::Mode_Flat:
-			vertexList[i].position.y += (changeHeight * deltaTime);
-			break;
-		default:
-			break;
-		}
-
-		heightList[i] = vertexList[i].position.y;
+		if (index >= vertexList.size() || index >= heightList.size())
+			continue;
+		float falloff = 1.0f - (Vector2(vertexList[index].position.x,
+			vertexList[index].position.z) - center).Length() / brushSize;
+		falloff = std::clamp(falloff, 0.0f, 1.0f);
+		vertexList[index].position.y += changeHeight * deltaTime *
+			(mode == HeightMode::Mode_Round ? falloff : 1.0f);
+		heightList[index] = vertexList[index].position.y;
 	}
 }
 
 void HeightMap::SaveHeightMap(std::wstring savePath)
 {
-	std::vector<BYTE> heightListByte;
-	heightListByte.resize(rowNum * colNum * 4);
-
-	for (int i = 0; i < rowNum * colNum; ++i)
+	if (!heightMapTexture || heightList.empty())
+		return;
+	const auto [minimum, maximum] = std::minmax_element(heightList.begin(), heightList.end());
+	const float range = *maximum - *minimum;
+	std::vector<BYTE> preview(static_cast<size_t>(rowNum) * colNum * 4u, 255u);
+	for (size_t index = 0; index < heightList.size(); ++index)
 	{
-		heightListByte[i * 4 + 0] = (BYTE)heightList[i];
-		heightListByte[i * 4 + 1] = (BYTE)heightList[i];
-		heightListByte[i * 4 + 2] = (BYTE)heightList[i];
-		heightListByte[i * 4 + 3] = (BYTE)heightList[i];
+		const float normalized = range > std::numeric_limits<float>::epsilon()
+			? (heightList[index] - *minimum) / range : 0.0f;
+		const BYTE value = static_cast<BYTE>(std::clamp(normalized * 255.0f, 0.0f, 255.0f));
+		preview[index * 4u + 0u] = value;
+		preview[index * 4u + 1u] = value;
+		preview[index * 4u + 2u] = value;
 	}
-
-	heightMapTexture->UpdateTexture(heightListByte);
-	heightMapTexture->SaveTexture(savePath);
+	if (heightMapTexture->UpdateTexture(preview))
+		heightMapTexture->SaveTexture(savePath);
 }

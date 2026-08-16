@@ -2,72 +2,124 @@
 #include "ObjectManager.h"
 
 #include "SectionNode.h"
-#include "AssimpTool\Converter.h"
-
+#include "AssetPipeline/AssetPipeline.h"
+#include "DXCore/AssetLocator.h"
+#include "DXCore/BinaryIO.h"
 #include "DebugDrawer.h"
+
+namespace
+{
+constexpr std::uint32_t MaximumSceneObjects = 1'000'000u;
+
+Vector3 ToVector(const dx::Float3& value)
+{
+	return {value.x, value.y, value.z};
+}
+
+dx::Float3 ToFloat3(const Vector3& value)
+{
+	return {value.x, value.y, value.z};
+}
+
+void ReportObjectError(const std::string& message)
+{
+	const std::wstring text = L"ObjectManager: " + Utils::StringToWString(message) + L"\n";
+	OutputDebugStringW(text.c_str());
+}
+}
 
 void ObjectManager::Init(std::wstring sceneFilePath)
 {
 	shader = ResourceManager::GetInstance().Load<Shader>(L"ObjectShader", L"Shader/MapToolShader/ObjectShader.fx");
 	objectCount = 0;
+	nextObjectSerial = 0;
 	ReadObjectModelNameList();
-
-	//load
 	Load(sceneFilePath);
 }
 
 void ObjectManager::ReadObjectModelNameList()
 {
 	objectModelNameList.clear();
-	std::wstring path = L"../../Res/Models/";
-
-	for (const auto& file : std::filesystem::directory_iterator(path))
+	const auto path = dx::AssetLocator::Instance().Root() / L"Models";
+	std::error_code error;
+	if (!std::filesystem::is_directory(path, error))
+		return;
+	for (const auto& entry : std::filesystem::directory_iterator(path, error))
 	{
-		auto t = file.path().filename().string();
-		objectModelNameList.push_back(t);
+		if (error) break;
+		if (entry.is_directory(error))
+			objectModelNameList.push_back(entry.path().filename().string());
 	}
+	std::sort(objectModelNameList.begin(), objectModelNameList.end());
 }
 
-void ObjectManager::SpawnObject(Vector3& spawnPoint)
+std::shared_ptr<Model> ObjectManager::LoadAssetModel(const std::string& requestedAssetId)
 {
-	std::shared_ptr<GameObject> obj = nullptr;
+	auto& locator = dx::AssetLocator::Instance();
+	const std::string assetId = locator.CanonicalId(requestedAssetId);
+	if (const auto resolved = locator.Resolve(assetId))
+	{
+		return ResourceManager::GetInstance().Load<Model>(Utils::StringToWString(assetId),
+			resolved->wstring(), false);
+	}
 
-	if(selectedModelIdx < 0)
+	const auto modelName = Utils::StringToWString(requestedAssetId);
+	const auto folder = locator.Root() / L"Models" / modelName;
+	const auto descriptor = folder / (modelName + L".asset.xml");
+	const auto source = std::filesystem::is_regular_file(descriptor)
+		? descriptor : folder / modelName;
+	return ResourceManager::GetInstance().Load<Model>(modelName, source.wstring(), false);
+}
+
+bool ObjectManager::AddObject(const std::string& assetId, const dx::ObjectTransform& transform,
+	const std::wstring& requestedName)
+{
+	const auto model = LoadAssetModel(assetId);
+	if (!model || !shader)
+	{
+		ReportObjectError("missing object asset '" + assetId + "': " +
+			dx::AssetLocator::Instance().LastError());
+		return false;
+	}
+
+	auto object = std::make_shared<GameObject>();
+	object->AddComponent(std::make_shared<ModelRenderer>(shader));
+	object->GetModelRenderer()->SetModel(model);
+	object->GetModelRenderer()->SetPass(model->HasAnimation() ? 1 : 0);
+	object->GetTransform()->SetWorldPosition(ToVector(transform.position));
+	object->GetTransform()->SetWorldRotation({
+		XMConvertToDegrees(transform.rotationRadians.x),
+		XMConvertToDegrees(transform.rotationRadians.y),
+		XMConvertToDegrees(transform.rotationRadians.z)});
+	object->GetTransform()->SetWorldScale(ToVector(transform.scale));
+	object->objectName = requestedName.empty()
+		? Utils::StringToWString(assetId) + std::to_wstring(nextObjectSerial++)
+		: requestedName;
+	objectList.push_back(object);
+	SceneManager::GetInstance().GetCurrentScene()->Add(object);
+	objectCount = static_cast<int>(objectList.size());
+	return true;
+}
+
+void ObjectManager::SpawnObject(const Vector3& spawnPoint)
+{
+	if (selectedModelIdx < 0 || static_cast<size_t>(selectedModelIdx) >= objectModelNameList.size())
 		return;
-
-	// load model
-	std::wstring modelName = Utils::StringToWString(objectModelNameList[selectedModelIdx]);
-	auto model = ResourceManager::GetInstance().Load<Model>(modelName, modelName + L"/" + modelName, false);
-
-	if(model == nullptr)
-		return;
-
-	// make object
-	obj = std::make_shared<GameObject>();
-	obj->AddComponent(std::make_shared<ModelRenderer>(shader));
-
-	obj->GetModelRenderer()->SetModel(model);
-	int pass = model->HasAnimation() ? 1 : 0;
-	obj->GetModelRenderer()->SetPass(pass);
-
-	obj->GetTransform()->SetWorldPosition(spawnPoint);
-	objectList.push_back(obj);
-
-	obj->objectName = modelName + std::to_wstring(objectCount++);
-
-	SceneManager::GetInstance().GetCurrentScene()->Add(obj);
+	dx::ObjectTransform transform;
+	transform.position = ToFloat3(spawnPoint);
+	AddObject(objectModelNameList[selectedModelIdx], transform);
 }
 
 void ObjectManager::ObjectPicking(Ray& ray)
 {
-	for (auto& obj : objectList)
+	pickObject.reset();
+	selectedObjectIdx = -1;
+	for (size_t index = 0; index < objectList.size(); ++index)
 	{
-		if (Collision::CubeToRay(obj->GetTransform()->GetBoundingBox(), ray))
+		if (Collision::CubeToRay(objectList[index]->GetTransform()->GetBoundingBox(), ray))
 		{
-			pickObject = obj;
-			
-			selectedObjectIdx = std::find(objectList.begin(), objectList.end(), obj) - objectList.begin();
-
+			pickObject = objectList[index];
+			selectedObjectIdx = static_cast<int>(index);
 			return;
 		}
 	}
@@ -78,225 +130,202 @@ void ObjectManager::ShowObjectUI()
 	ImGui::Text("Model List");
 	if (ImGui::BeginListBox("Model List", ImVec2(-FLT_MIN, 25 * ImGui::GetTextLineHeightWithSpacing())))
 	{
-		for (int n = 0; n < objectModelNameList.size(); n++)
+		for (size_t index = 0; index < objectModelNameList.size(); ++index)
 		{
-			const bool is_selected = (selectedModelIdx == n);
-			if (ImGui::Selectable( objectModelNameList[n].c_str(), is_selected))
-				selectedModelIdx = n;
-
-			if (is_selected)
-				ImGui::SetItemDefaultFocus();
+			const bool selected = selectedModelIdx == static_cast<int>(index);
+			if (ImGui::Selectable(objectModelNameList[index].c_str(), selected))
+				selectedModelIdx = static_cast<int>(index);
+			if (selected) ImGui::SetItemDefaultFocus();
 		}
 		ImGui::EndListBox();
 	}
 
-
-	// open Dialog Simple`
-	if (ImGui::Button("Load FBX File"))
-		ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose File", "FBX files(*.fbx *.FBX){ .fbx, .FBX}", "../../Res/Assets/");
-
-
-	// display
+	if (ImGui::Button("Import FBX File"))
+	{
+		const auto sourceRoot = dx::AssetLocator::Instance().Root() / L"Assets";
+		ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose File",
+			"FBX files(*.fbx *.FBX){.fbx,.FBX}", sourceRoot.string());
+	}
 	if (ImGuiFileDialog::Instance()->Display("ChooseFileDlgKey"))
 	{
-		// action if OK
 		if (ImGuiFileDialog::Instance()->IsOk())
 		{
-			std::string fileName = ImGuiFileDialog::Instance()->GetCurrentFileName();
-			std::wstring wFileName = Utils::StringToWString(fileName);
-
-			Utils::Replace(wFileName, L".FBX", L"");
-			Utils::Replace(wFileName, L".fbx", L"");
-			// action
-
-			//need assimp tool 
-			std::shared_ptr<Converter> converter = std::make_shared<Converter>();
-
-			converter->ReadAssetFile(wFileName + L"/" + wFileName + L".fbx");
-			converter->ExportMaterialData(wFileName + L"/" + wFileName);
-			converter->ExportModelData(wFileName + L"/" + wFileName);
-
-			UseLib type = UseLib::FBXSDK;
-			converter->ExportAnimationData(wFileName + L"/" + wFileName, 0, type);
-
+			const std::filesystem::path sourcePath(ImGuiFileDialog::Instance()->GetFilePathName());
+			dx::assets::AssetImportRequest request;
+			request.assetId = sourcePath.stem().string();
+			request.meshFile = sourcePath;
+			request.outputRoot = dx::AssetLocator::Instance().Root();
+			dx::assets::AssetPipeline pipeline;
+			const auto result = pipeline.Import(request);
+			if (!result) ReportObjectError("asset import failed [" + request.assetId + "]: " + result.message);
 			ReadObjectModelNameList();
 		}
-
-		// close
 		ImGuiFileDialog::Instance()->Close();
 	}
 }
 
-void ObjectManager::Save(std::wstring sceneFilePath)
+std::vector<dx::MapObjectRecord> ObjectManager::ExportRecords() const
 {
-	std::map<std::wstring, std::vector<std::shared_ptr<GameObject>>> objectMap;
-
-	for (auto& obj : objectList)
+	std::vector<dx::MapObjectRecord> records;
+	records.reserve(objectList.size());
+	for (const auto& object : objectList)
 	{
-		std::wstring modelName = obj->GetModelRenderer()->GetModel()->GetName();
-		objectMap[modelName].push_back(obj);
+		if (!object || !object->GetModelRenderer() || !object->GetModelRenderer()->GetModel())
+			continue;
+		dx::MapObjectRecord record;
+		record.assetId = dx::AssetLocator::Instance().CanonicalId(
+			Utils::WStringToString(object->GetModelRenderer()->GetModel()->GetName()));
+		const auto transform = object->GetTransform();
+		record.transform.position = ToFloat3(transform->GetWorldPosition());
+		const Vector3 rotationDegrees = transform->GetWorldRotation();
+		record.transform.rotationRadians = {
+			XMConvertToRadians(rotationDegrees.x), XMConvertToRadians(rotationDegrees.y),
+			XMConvertToRadians(rotationDegrees.z)};
+		record.transform.scale = ToFloat3(transform->GetWorldScale());
+		records.push_back(std::move(record));
 	}
-
-	auto path = std::filesystem::path(sceneFilePath);
-
-	std::filesystem::create_directory(path.parent_path());
-
-	std::shared_ptr<FileUtils> file = std::make_shared<FileUtils>();
-	file->Open(sceneFilePath, FileMode::Write);
-
-	file->Write<UINT>(objectCount);
-
-	for (auto& object : objectMap)
-	{
-		file->Write<std::string>(Utils::WStringToString(object.first));
-		file->Write<UINT>(object.second.size());
-
-		for (auto& obj : object.second)
-		{
-			file->Write<std::string>(Utils::WStringToString(obj->objectName));
-
-			file->Write<Vector3>(obj->GetTransform()->GetWorldPosition());
-
-			Vector3 rot = obj->GetTransform()->GetWorldRotation();
-			rot.x = XMConvertToDegrees(rot.x);
-			rot.y = XMConvertToDegrees(rot.y);
-			rot.z = XMConvertToDegrees(rot.z);
-			file->Write<Vector3>(rot);
-
-			file->Write<Vector3>(obj->GetTransform()->GetWorldScale());
-		}
-	}
+	return records;
 }
 
-void ObjectManager::Load(std::wstring sceneFilePath)
+bool ObjectManager::ImportRecords(const std::vector<dx::MapObjectRecord>& records)
+{
+	if (records.size() > MaximumSceneObjects)
+		return false;
+	objectList.clear();
+	pickObject.reset();
+	selectedObjectIdx = -1;
+	SceneManager::GetInstance().GetCurrentScene()->ClearScene();
+	nextObjectSerial = 0;
+	bool success = true;
+	for (const auto& record : records)
+		success = AddObject(record.assetId, record.transform) && success;
+	objectCount = static_cast<int>(objectList.size());
+	return success;
+}
+
+bool ObjectManager::Save(std::wstring sceneFilePath)
+{
+	if (sceneFilePath.empty())
+		return false;
+	const auto records = ExportRecords();
+	dx::BinaryWriter writer(sceneFilePath);
+	if (!writer.IsOpen() || !writer.Write(static_cast<std::uint32_t>(records.size())))
+		return false;
+	for (const auto& record : records)
+	{
+		if (!writer.WriteString(record.assetId) || !writer.Write(std::uint32_t{1}) ||
+			!writer.WriteString(record.assetId) || !writer.Write(record.transform.position))
+			return false;
+		dx::Float3 degrees{
+			XMConvertToDegrees(record.transform.rotationRadians.x),
+			XMConvertToDegrees(record.transform.rotationRadians.y),
+			XMConvertToDegrees(record.transform.rotationRadians.z)};
+		if (!writer.Write(degrees) || !writer.Write(record.transform.scale))
+			return false;
+	}
+	return writer.Flush();
+}
+
+bool ObjectManager::Load(std::wstring sceneFilePath)
 {
 	objectList.clear();
+	pickObject.reset();
+	selectedObjectIdx = -1;
 	SceneManager::GetInstance().GetCurrentScene()->ClearScene();
+	objectCount = 0;
+	if (sceneFilePath.empty())
+		return true;
 
-	std::shared_ptr<FileUtils> file = std::make_shared<FileUtils>();
-	if (!file->Open(sceneFilePath, FileMode::Read))
-		return;
-
-	objectCount = file->Read<UINT>();
-
-	int count = 0;
-	while (true)
+	dx::BinaryReader reader(sceneFilePath, 256ull * 1024ull * 1024ull);
+	if (!reader.IsOpen())
+		return false;
+	std::uint32_t totalCount = 0;
+	if (!reader.Read(totalCount) || totalCount > MaximumSceneObjects)
+		return false;
+	std::vector<dx::MapObjectRecord> records;
+	records.reserve(totalCount);
+	while (records.size() < totalCount)
 	{
-		std::string modelName = file->Read<std::string>();
-		if (modelName.length() < 0)
-			break;
-
-		if(objectCount <= count)
-			break;
-
-		UINT objCount = file->Read<UINT>();
-		for (UINT i = 0; i < objCount; i++)
+		std::string modelName;
+		std::uint32_t groupCount = 0;
+		if (!reader.ReadString(modelName, 32u * 1024u) || !reader.Read(groupCount) ||
+			groupCount == 0 || groupCount > totalCount - records.size())
+			return false;
+		for (std::uint32_t index = 0; index < groupCount; ++index)
 		{
-			std::string objectName = file->Read<std::string>();
-
-			Vector3 pos = file->Read<Vector3>();
-			Vector3 rot = file->Read<Vector3>();
-			Vector3 scale = file->Read<Vector3>();
-
-			// load model
-			std::wstring wModelName = Utils::StringToWString(modelName);
-			auto model = ResourceManager::GetInstance().Load<Model>(wModelName, wModelName + L"/" + wModelName, false);
-
-			if (model == nullptr)
-				continue;
-
-			// make object
-			std::shared_ptr<GameObject> obj = std::make_shared<GameObject>();
-			obj->AddComponent(std::make_shared<ModelRenderer>(shader));
-
-			obj->GetModelRenderer()->SetModel(model);
-			int pass = model->HasAnimation() ? 1 : 0;
-			obj->GetModelRenderer()->SetPass(pass);
-
-			obj->GetTransform()->SetWorldPosition(pos);
-			obj->GetTransform()->SetWorldRotation(rot);
-			obj->GetTransform()->SetWorldScale(scale);
-
-			obj->objectName  =  Utils::StringToWString(objectName);
-			objectList.push_back(obj);
-			SceneManager::GetInstance().GetCurrentScene()->Add(obj);
-
-			++count;
+			std::string objectName;
+			dx::MapObjectRecord record;
+			dx::Float3 degrees;
+			if (!reader.ReadString(objectName, 32u * 1024u) ||
+				!reader.Read(record.transform.position) || !reader.Read(degrees) ||
+				!reader.Read(record.transform.scale))
+				return false;
+			record.assetId = dx::AssetLocator::Instance().CanonicalId(modelName);
+			record.transform.rotationRadians = {
+				XMConvertToRadians(degrees.x), XMConvertToRadians(degrees.y), XMConvertToRadians(degrees.z)};
+			records.push_back(std::move(record));
 		}
 	}
+	return ImportRecords(records);
 }
 
 void ObjectManager::ShowObjectPickingUI()
 {
-	if (pickObject != nullptr || selectedObjectIdx != -1)
+	if (selectedObjectIdx >= 0 && static_cast<size_t>(selectedObjectIdx) < objectList.size())
+		pickObject = objectList[selectedObjectIdx];
+	if (pickObject)
 	{
-		if (pickObject == nullptr)
-			pickObject = objectList[selectedObjectIdx];
-
 		ImGui::Text("Object Position");
-
-		bool iChange = 0;
-
 		auto transform = pickObject->GetTransform();
-		Vector3 pos = transform->GetLocalPosition();
-		Vector3 rot = transform->GetLocalRotation();
+		Vector3 position = transform->GetLocalPosition();
+		Vector3 rotation = transform->GetLocalRotation();
 		Vector3 scale = transform->GetLocalScale();
-
+		int changed = 0;
 		ImGui::Text("Position");
-		iChange += ImGui::InputFloat("Position X ##", &pos.x); 
-		iChange += ImGui::InputFloat("Position Y ##", &pos.y); 
-		iChange += ImGui::InputFloat("Position Z ##", &pos.z);
-
+		changed += ImGui::InputFloat("Position X ##", &position.x);
+		changed += ImGui::InputFloat("Position Y ##", &position.y);
+		changed += ImGui::InputFloat("Position Z ##", &position.z);
 		ImGui::Text("Rotate");
-		iChange += ImGui::InputFloat("Rotate X ##", &rot.x);
-		iChange += ImGui::InputFloat("Rotate Y ##", &rot.y);
-		iChange += ImGui::InputFloat("Rotate Z ##", &rot.z);
+		changed += ImGui::InputFloat("Rotate X ##", &rotation.x);
+		changed += ImGui::InputFloat("Rotate Y ##", &rotation.y);
+		changed += ImGui::InputFloat("Rotate Z ##", &rotation.z);
 		ImGui::Text("Scale");
-		iChange += ImGui::InputFloat("Scale X ##", &scale.x);
-		iChange += ImGui::InputFloat("Scale Y ##", &scale.y);
-		iChange += ImGui::InputFloat("Scale Z ##", &scale.z);
-
-		//오브젝트 위치, 회전, 스케일 변경시 적용되는 조건문
-		if (iChange > 0)
+		changed += ImGui::InputFloat("Scale X ##", &scale.x);
+		changed += ImGui::InputFloat("Scale Y ##", &scale.y);
+		changed += ImGui::InputFloat("Scale Z ##", &scale.z);
+		if (changed > 0)
 		{
-			pickObject->GetTransform()->SetLocalPosition(pos);
-			pickObject->GetTransform()->SetLocalRotation(rot);
-			pickObject->GetTransform()->SetLocalScale(scale);
+			transform->SetLocalPosition(position);
+			transform->SetLocalRotation(rotation);
+			transform->SetLocalScale(scale);
 		}
 		if (ImGui::Button("delete"))
 		{
-			objectList.erase(std::find(objectList.begin(), objectList.end(), pickObject));
+			const auto found = std::find(objectList.begin(), objectList.end(), pickObject);
+			if (found != objectList.end()) objectList.erase(found);
 			SceneManager::GetInstance().GetCurrentScene()->Remove(pickObject);
-
-			pickObject = nullptr;
-
-			if(objectList.size() > 0)	
-				selectedObjectIdx = selectedObjectIdx % objectList.size();
-			else 
-				selectedObjectIdx = -1;
-
-			--objectCount;
+			pickObject.reset();
+			objectCount = static_cast<int>(objectList.size());
+			selectedObjectIdx = objectList.empty() ? -1 : selectedObjectIdx % objectCount;
 		}
 	}
 	else
 	{
 		ImGui::Text("[ Pick Object = nullptr ]");
 	}
-	
+
 	ImGui::Text("SceneObject List");
 	if (ImGui::BeginListBox("SceneObject List", ImVec2(-FLT_MIN, 10 * ImGui::GetTextLineHeightWithSpacing())))
 	{
-		for (int n = 0; n < objectList.size(); n++)
+		for (size_t index = 0; index < objectList.size(); ++index)
 		{
-			const bool is_selected = (selectedObjectIdx == n);
-			if (ImGui::Selectable(Utils::WStringToString(objectList[n]->objectName).c_str(), is_selected))
+			const bool selected = selectedObjectIdx == static_cast<int>(index);
+			if (ImGui::Selectable(Utils::WStringToString(objectList[index]->objectName).c_str(), selected))
 			{
-				pickObject = objectList[n];
-				selectedObjectIdx = n;
+				pickObject = objectList[index];
+				selectedObjectIdx = static_cast<int>(index);
 			}
-
-			if (is_selected)
-				ImGui::SetItemDefaultFocus();
+			if (selected) ImGui::SetItemDefaultFocus();
 		}
 		ImGui::EndListBox();
 	}
@@ -304,15 +333,9 @@ void ObjectManager::ShowObjectPickingUI()
 
 void ObjectManager::ShowBoundingBox(std::shared_ptr<DebugDrawer>& debugDraw)
 {
-	for (auto& obj : objectList)
-		debugDraw->DrawBox(obj->GetTransform()->GetBoundingBox(), Color(0,0,1,0));
+	for (const auto& object : objectList)
+		debugDraw->DrawBox(object->GetTransform()->GetBoundingBox(), Color(0, 0, 1, 0));
 }
 
-ObjectManager::ObjectManager()
-{
-}
-
-ObjectManager::~ObjectManager()
-{
-
-}
+ObjectManager::ObjectManager() = default;
+ObjectManager::~ObjectManager() = default;

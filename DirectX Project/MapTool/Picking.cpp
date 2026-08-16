@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Picking.h"
 
+#include "DXCore/PickSelection.h"
 #include "SectionNode.h"
 #include "Terrain.h"
 
@@ -152,34 +153,47 @@ void Picking::FindChangeVertex(Vector3 centerPos, float findRange, int leafNodeN
 	}
 }
 
-std::shared_ptr<SectionNode>& Picking::FindPickFace(Ray& ray, std::vector<UINT>& leafNodeIdxList
-														, std::map<int, std::shared_ptr<SectionNode>>& leafNodeMap
-														, OUT Vector3& pickPoint)
+std::optional<PickHit> Picking::FindPickFace(const Ray& ray, const std::vector<UINT>& leafNodeIdxList,
+	const std::map<int, std::shared_ptr<SectionNode>>& leafNodeMap) const
 {
-	// find leaf node collision with ray
 	std::vector<std::shared_ptr<SectionNode>> sectionList;
-	for (int i = 0; i < leafNodeMap.size(); ++i)
+	sectionList.reserve(leafNodeMap.size());
+	for (const auto& [nodeIndex, node] : leafNodeMap)
 	{
-		if (Collision::CubeToRay(leafNodeMap[i]->boundingBox, ray))
-			sectionList.push_back(leafNodeMap[i]);
+		if (node != nullptr && Collision::CubeToRay(node->boundingBox, ray))
+			sectionList.push_back(node);
 	}
 
-	// find face collision with ray
-	for(int i = 0; i < sectionList.size(); ++i)
+	std::vector<PickHit> hits;
+	for (const auto& section : sectionList)
 	{
-		auto& leafVertices = sectionList[i]->vertices;
-		for (int j = 0; j < leafNodeIdxList.size(); j += 3)
+		const auto& leafVertices = section->vertices;
+		for (size_t j = 0; j + 2 < leafNodeIdxList.size(); j += 3)
 		{
+			if (leafNodeIdxList[j] >= leafVertices.size() ||
+				leafNodeIdxList[j + 1] >= leafVertices.size() ||
+				leafNodeIdxList[j + 2] >= leafVertices.size())
+				continue;
+
 			Vector3 v0 = leafVertices[leafNodeIdxList[j + 0]].position;
 			Vector3 v1 = leafVertices[leafNodeIdxList[j + 1]].position;
 			Vector3 v2 = leafVertices[leafNodeIdxList[j + 2]].position;
+			Vector3 point;
 
-			if (Collision::RayToFace(ray, v0, v1, v2, &pickPoint))
-				return leafNodeMap[sectionList[i]->nodeIndex];
+			if (!Collision::RayToFace(ray, v0, v1, v2, &point))
+				continue;
+
+			const Vector3 offset = point - ray.origin;
+			if (offset.Dot(ray.direction) < 0.0f)
+				continue;
+
+			const float distance = offset.Length();
+			hits.push_back(PickHit{ section, point, distance });
 		}
 	}
 
-	std::shared_ptr<SectionNode> pickNode = nullptr;
-	return pickNode;
+	const auto nearest = dx::SelectNearestForwardHit(hits,
+		[](const PickHit& hit) { return hit.distance; });
+	return nearest ? std::optional<PickHit>(std::move(hits[*nearest])) : std::nullopt;
 }
 

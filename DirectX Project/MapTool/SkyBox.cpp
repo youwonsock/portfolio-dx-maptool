@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "SkyBox.h"
+#include "DXCore/AssetLocator.h"
 
 void SkyBox::Render()
 {
@@ -28,7 +29,9 @@ SkyBox::SkyBox()
 {
 	shader = ResourceManager::GetInstance().Load<Shader>(L"SkyboxShader", L"Shader/MapToolShader/SkyBox.fx");
 	texture = std::make_shared<Texture>();
-	texture->LoadCubemapTexture(L"../../Res/Textures/Terrain/grassenvmap1024.dds");
+	const auto cubemapPath = dx::AssetLocator::Instance().Resolve("ENV_FantasySky_01");
+	if (!cubemapPath || !texture->LoadCubemapTexture(cubemapPath->wstring()))
+		texture->CreateCubemapTexture(4, 4);
 
 	skyMesh = ResourceManager::GetInstance().Get<Mesh>(L"Cube");
 

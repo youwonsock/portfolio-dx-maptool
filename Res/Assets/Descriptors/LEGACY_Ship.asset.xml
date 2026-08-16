@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="LEGACY_Ship" version="1">
+  <Mesh path="../../Models/ship/ship.mesh"/>
+  <Animations/>
+  <LegacyAliases><Alias name="Ship"/></LegacyAliases>
+</ModelAsset>

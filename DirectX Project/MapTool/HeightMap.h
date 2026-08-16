@@ -11,7 +11,7 @@ class HeightMap
 private:
 	UINT rowNum;
 	UINT colNum;
-	float heightScale = 0.0f;
+	float importHeightScale = 1.0f;
 
 	HeightMode mode = HeightMode::Mode_Round;
 	float changeHeight = 10.0f;
@@ -32,7 +32,11 @@ public:
 	void SaveHeightMap(std::wstring savePath);
 	float GetHeightByRowCol(int row, int col);
 	float GetHeightByIdx(UINT index);
+	const std::vector<float>& GetWorldHeights() const { return heightList; }
+	bool SetWorldHeights(UINT rowNum, UINT colNum, const std::vector<float>& worldHeights);
 
-	void Init(UINT& rowNum, UINT& colNum, float heightScale, std::wstring heightMapTexturePath);
+	bool Init(UINT& rowNum, UINT& colNum, float importHeightScale,
+		const std::wstring& heightMapTexturePath,
+		const std::vector<float>* embeddedWorldHeights = nullptr);
 };
 

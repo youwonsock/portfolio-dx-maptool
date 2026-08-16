@@ -51,6 +51,9 @@ void TestCamera::Update()
 
 void TestCamera::PostUpdate()
 {
+	if (!uiVisible)
+		return;
+
 	ImGui::Begin("Camera", nullptr, window_flags);
 	{
 		ImGui::SetWindowSize("Camera", ImVec2(350, 125));

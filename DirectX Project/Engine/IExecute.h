@@ -3,6 +3,8 @@
 class IExecute
 {
 public:
+	virtual ~IExecute() = default;
+	virtual bool IsHealthy() const { return true; }
 	virtual void Init() abstract;
 
 	virtual void FixedUpdate() abstract;

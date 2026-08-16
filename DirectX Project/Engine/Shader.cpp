@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Shader.h"
 
+#include "DXCore/AssetLocator.h"
 #include "ShaderManager.h"
 #include "ConstantBuffer.h"
 
@@ -15,8 +16,13 @@ Shader::Shader() : ResourceBase(ResourceType::Shader)
 
 }
 
-Shader::Shader(std::wstring file) : file(L"..\\..\\Res\\Shader\\" + file), ResourceBase(ResourceType::Shader)
+Shader::Shader(std::wstring requestedFile) : ResourceBase(ResourceType::Shader)
 {
+	std::filesystem::path requested(requestedFile);
+	if (!requested.is_absolute())
+		requested = dx::AssetLocator::Instance().Root() / L"Shader" / requested;
+	file = requested.lexically_normal().wstring();
+	path = file;
 
 	initialStateBlock = std::make_shared<StateBlock>();
 	{

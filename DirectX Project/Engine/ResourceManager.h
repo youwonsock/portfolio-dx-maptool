@@ -2,6 +2,7 @@
 
 #include "ResourceBase.h"
 #include "Singleton.hpp"
+#include "DXCore/AssetLocator.h"
 
 class Mesh;
 class Shader;
@@ -16,15 +17,15 @@ private:
 	ResourceManager() {};
 
 	ComPtr<ID3D11Device> device;
-	std::wstring resourcePath = L"../../Res/";
-
 	using KeyObjMap = std::unordered_map<std::wstring, std::shared_ptr<ResourceBase>>;
 	std::array<KeyObjMap, static_cast<size_t>(ResourceType::RecourcesCount)> resourceMapArr;
 
 private:
 	void CreateDefaultMesh();
+	std::wstring ResolveResourcePath(const std::wstring& path, bool useResourcePath) const;
 public:
 	void Init();
+	void Release();
 
 	template <typename T>
 	std::shared_ptr<T> Load(const std::wstring& key, const std::wstring& path, bool useResourcePath = true);
@@ -44,12 +45,7 @@ inline std::shared_ptr<T> ResourceManager::Load(const std::wstring& key, const s
 {
 	auto objectType = GetResourceType<T>();
 	auto& resourceMap = resourceMapArr[static_cast<size_t>(objectType)];
-	std::wstring fullPath;
-
-	if (useResourcePath && path.find(L"../../Res/") == std::wstring::npos)
-		fullPath = resourcePath + path;
-	else
-		fullPath = path;
+	const std::wstring fullPath = ResolveResourcePath(path, useResourcePath);
 
 	auto iter = resourceMap.find(key);
 	if (iter != resourceMap.end())
@@ -66,7 +62,22 @@ inline std::shared_ptr<T> ResourceManager::Load(const std::wstring& key, const s
 	std::shared_ptr<T> resource = std::make_shared<T>();
 
 	if (!resource->Load(fullPath))
-		return nullptr;
+	{
+		std::wstring message = L"Missing resource [" + key + L"] at " + fullPath + L"\n";
+		OutputDebugStringW(message.c_str());
+		if constexpr (std::is_same_v<T, Texture>)
+		{
+			const auto checker = ResolveResourcePath(L"Textures/Fallback/TEX_Checkerboard.dds", true);
+			const auto legacyDefault = ResolveResourcePath(L"Textures/Default.png", true);
+			if ((checker == fullPath || !resource->Load(checker)) &&
+				(legacyDefault == fullPath || !resource->Load(legacyDefault)))
+				return nullptr;
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
 	
 	resourceMap.insert({ key, resource });
 

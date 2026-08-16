@@ -1,0 +1,24 @@
+name: Windows x64
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-and-validate:
+    runs-on: windows-2022
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout with LFS assets
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Build and validate Debug x64
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1 -Configuration Debug
+
+      - name: Build and validate Release x64
+        shell: pwsh
+        run: ./scripts/bootstrap.ps1 -Configuration Release

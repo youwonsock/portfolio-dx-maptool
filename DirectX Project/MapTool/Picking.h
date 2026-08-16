@@ -2,6 +2,13 @@
 
 class SectionNode;
 
+struct PickHit
+{
+	std::shared_ptr<SectionNode> node;
+	Vector3 point = Vector3::Zero;
+	float distance = 0.0f;
+};
+
 class Picking
 {
 public:
@@ -13,7 +20,7 @@ public:
 							, std::shared_ptr<SectionNode>& pickNode
 							, std::vector<PNCTVertex>& vertexList);
 
-	std::shared_ptr<SectionNode>& FindPickFace(Ray& ray, std::vector<UINT>& leafNodeIdxList, std::map<int, std::shared_ptr<SectionNode>>& leafNodeMap
-						, OUT Vector3& pickPoint);
+	std::optional<PickHit> FindPickFace(const Ray& ray, const std::vector<UINT>& leafNodeIdxList,
+		const std::map<int, std::shared_ptr<SectionNode>>& leafNodeMap) const;
 };
 

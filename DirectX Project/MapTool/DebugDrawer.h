@@ -14,6 +14,11 @@ public:
 	void DrawLine(Vector3 start, Vector3 end, Color color);
 	void DrawBox(Cube box, Color color);
 	void DrawRect(std::vector<Vector3>& points, Color color);
+	void Clear()
+	{
+		vertexBufferList.clear();
+		indexBufferList.clear();
+	}
 
 	void Update();
 	void Render();

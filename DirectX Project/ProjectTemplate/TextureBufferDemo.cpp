@@ -11,8 +11,8 @@ void TextureBufferDemo::Init()
 		auto shader1 = std::make_shared<Shader>(L"26. TextureBufferDemo.fx");
 
 		//auto texture = std::make_shared<Texture>();
-		//texture->LoadDefaultFlagTexture(L"../../Res/Textures/Chim/Chim.jpg");
-		auto texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"../../Res/Textures/Chim/Chim.jpg");
+		//texture->LoadDefaultFlagTexture(L"Textures/Chim/Chim.jpg");
+		auto texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"Textures/Chim/Chim.jpg");
 
 		std::shared_ptr<TextureBuffer> textureBuffer = std::make_shared<TextureBuffer>();
 		textureBuffer->CreateBuffer(texture->GetTexture2D());

@@ -2,6 +2,7 @@
 
 #include "Graphics.h"
 #include "Window.h"
+#include "DXCore/FixedStep.h"
 
 class IExecute;
 
@@ -14,6 +15,10 @@ struct EngineDesc
 	float height = 600;
 	bool vsync = false;
 	bool windowed = true;
+	bool useWarp = false;
+	bool hiddenWindow = false;
+	std::uint32_t frameLimit = 0;
+	std::wstring capturePath;
 };
 
 class Engine
@@ -21,11 +26,17 @@ class Engine
 private:
 	bool vSync = false;
 	bool isWindowed = true;
+	bool useWarp = false;
+	bool hiddenWindow = false;
+	std::uint32_t frameLimit = 0;
+	std::wstring capturePath;
+	int exitCode = 0;
+	dx::FixedStepScheduler fixedStepScheduler;
 	std::shared_ptr<IExecute> app = nullptr;
 
 public:
 	std::shared_ptr<Window> window = std::make_shared<Window>();
-	std::shared_ptr<Graphics> graphics = std::make_shared<Graphics>();;
+	std::shared_ptr<Graphics> graphics = std::make_shared<Graphics>();
 
 private:
 	bool EngineInit();
@@ -54,6 +65,7 @@ public:
 	virtual void Release()		{};
 
 	void Run();
+	int GetExitCode() const { return exitCode; }
 };
 
 

@@ -51,7 +51,8 @@ std::wstring MeshRenderer::GetMeshName() const
 
 InstanceID MeshRenderer::GetInstanceID() const
 {
-	return std::make_pair((UINT)mesh.get(), (UINT)material.get());
+	return std::make_pair(reinterpret_cast<std::uintptr_t>(mesh.get()),
+		reinterpret_cast<std::uintptr_t>(material.get()));
 }
 
 void MeshRenderer::RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer)

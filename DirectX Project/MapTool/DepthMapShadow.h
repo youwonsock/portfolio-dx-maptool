@@ -1,8 +1,9 @@
 #pragma once
 
 #include "Engine\RenderTarget.h"
+#include "Engine\Camera.h"
 
-// renderTargetÀÌ Áß¿äÇÏÁö ³ª¸ÓÁö´Â µ¥ÀÌÅÍ´Ï±î È¯? °æ Renderer(Singleton)¸¦ ¸¸µé¾î °Å±â¼­ light Á¤º¸ µîÀ» °ü¸®ÇÏÀÚ
+// renderTargetì´ ì¤‘ìš”í•˜ì§€ ë‚˜ë¨¸ì§€ëŠ” ë°ì´í„°ë‹ˆê¹Œ í™˜? ê²½ Renderer(Singleton)ë¥¼ ë§Œë“¤ì–´ ê±°ê¸°ì„œ light ì •ë³´ ë“±ì„ ê´€ë¦¬í•˜ì
 
 class DepthMapShadow
 {
@@ -15,12 +16,15 @@ public:
 	Matrix textureMatrix;
 
 	Matrix shadowMatrix;
+	Camera lightCamera;
+	UINT resolution = 2048;
 
 	RenderTarget renderTarget;
 public:
 	DepthMapShadow();
 	~DepthMapShadow();
 
-	void Init();
+	void Init(const Cube& terrainBounds, const Vector3& lightDirection);
+	void Update(const Cube& terrainBounds, const Vector3& lightDirection);
 };
 

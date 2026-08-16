@@ -8,6 +8,11 @@ Texture2D SpecularMap;
 Texture2D NormalMap;
 Texture2D ShadowMap;
 
+// Interactive editor diagnostics can switch these paths without changing the
+// loaded material or render pipeline. They default to the production behavior.
+bool EnableNormalMapping = true;
+bool EnableDepthShadow = true;
+
 /// Struct ///
 
 struct LightDesc
@@ -87,16 +92,14 @@ float4 ComputeLight(float3 normal, float2 uv, float3 eye, float3 lightDirection)
     float4 specularColor = 0;
     float4 emissiveColor = 0;
     
-    float4 defaultColor = DiffuseMap.Sample(LinearSampler, uv);
-    
     // ambient
     {
-        ambientColor = GlobalLight.ambient * Matreal.ambient;
+        ambientColor = GlobalLight.ambient * max(Matreal.ambient, float4(0.28f, 0.28f, 0.28f, 1.0f));
     }
     
     //diffuse
     {
-        float val = dot(normalize(normal), -lightDirection);
+        float val = saturate(dot(normalize(normal), -normalize(lightDirection)));
         diffuseColor = val * Matreal.diffuse * GlobalLight.diffuse;
     }
     
@@ -108,7 +111,8 @@ float4 ComputeLight(float3 normal, float2 uv, float3 eye, float3 lightDirection)
         float val = saturate(dot(eye, R));
         float specular = pow(val, 10);
 
-        specularColor = GlobalLight.specular * Matreal.specular * specular;
+        float specularMask = SpecularMap.Sample(LinearSampler, uv).r;
+        specularColor = GlobalLight.specular * Matreal.specular * specular * specularMask;
     }
     
     //emissive
@@ -123,25 +127,35 @@ float4 ComputeLight(float3 normal, float2 uv, float3 eye, float3 lightDirection)
     }
     
     float4 color = ambientColor + diffuseColor + specularColor + emissiveColor;
-    return defaultColor * float4(color.xyz, 1.0);
+    return float4(max(color.xyz, 0.08f), 1.0f);
 }
 
-float4 GetAlbedo(float2 uv, float4 shadow)
+// The swap chain intentionally stays UNORM so the existing editor/UI path is
+// unchanged. New BC7 sRGB assets are sampled in linear space, so encode their
+// lit result before writing it to that target.
+float4 EncodeSrgbOutput(float4 linearColor)
 {
-    float4 albedo = DiffuseMap.Sample(LinearSampler, uv);
+    linearColor.rgb = pow(saturate(linearColor.rgb), 1.0f / 2.2f);
+    return linearColor;
+}
+
+float4 GetShadowFactor(float4 shadow)
+{
+	if (!EnableDepthShadow)
+		return 1.0f;
+    float2 vShadowProj = 0.0f;
+    if (shadow.w <= 0.0f)
+        return 1.0f;
+    vShadowProj = shadow.xy / shadow.w;
+    if (any(vShadowProj < 0.0f) || any(vShadowProj > 1.0f))
+        return 1.0f;
+    float shadowMap = ShadowMap.Sample(ClampSampler, vShadowProj);
     
-    float3 vShadowProj;
-    vShadowProj.xy = shadow.xy / shadow.w;
-    float shadowMap = ShadowMap.Sample(ClampSampler, vShadowProj.xy);
-    
-    float depth = shadow.z;// * 1.0f / (1300.0f - 1.0f) + -1.0f / (1300.0f - 1.0f);
+    float depth = shadow.z / shadow.w;
     
     if (shadowMap + 0.006f <= depth)
-    {
-        albedo = albedo * float4(0.5f, 0.5f, 0.5f, 1.0f);
-    }
-    
-    return albedo;
+        return float4(0.5f, 0.5f, 0.5f, 1.0f);
+    return 1.0f;
 }
 
 float3x3 ComputeTBN(float3 normal, float3 tangent)

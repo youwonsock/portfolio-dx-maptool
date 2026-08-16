@@ -159,17 +159,27 @@ void InputManager::ProcessMouseInput()
 		}
 	}
 }
-bool InputManager::Init(HINSTANCE hInstance, HWND hwnd)
+bool InputManager::Init(HINSTANCE hInstance, HWND hwnd, bool enableDevices)
 {
+	enabled = false;
+	ZeroMemory(keyboardState, sizeof(keyboardState));
+	ZeroMemory(&mouseState, sizeof(mouseState));
+	std::fill(std::begin(keyStateArr), std::end(keyStateArr), KeyState::NONE);
+	std::fill(std::begin(mouseStateArr), std::end(mouseStateArr), KeyState::NONE);
+	if (!enableDevices)
+		return true;
 	if (!InitKeyboard(hInstance, hwnd))
 		return false;
 	if (!InitMouse(hInstance, hwnd))
 		return false;
 
+	enabled = true;
 	return true;
 }
 bool InputManager::Update()
 {
+	if (!enabled)
+		return true;
 	if(!ReadKeyboard())
 		return false;
 
@@ -184,6 +194,7 @@ bool InputManager::Update()
 
 void InputManager::Release()
 {
+	enabled = false;
 	if (pKeyboardDevice)
 	{
 		pKeyboardDevice->Unacquire();

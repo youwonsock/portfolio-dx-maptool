@@ -66,14 +66,14 @@ void Window::SetRegisterClassWindow(HINSTANCE hInstance)
 		assert(false); 
 }
 
-void Window::SetWindow(const WCHAR* title, DWORD width, DWORD height)
+void Window::SetWindow(const WCHAR* title, DWORD width, DWORD height, bool visible)
 {
 	dwWindowHeight = Global::g_windowHeight = height;
 	dwWindowWidth = Global::g_windowWidth = width;
 
 #ifdef _DEBUG
 	dwExStyle = WS_EX_APPWINDOW | WS_EX_WINDOWEDGE;
-	dwStyle |= WS_VISIBLE;
+	if (visible) dwStyle |= WS_VISIBLE;
 #else // release
 	dwStyle = WS_POPUPWINDOW;
 	dwExStyle = WS_EX_TOPMOST;
@@ -90,14 +90,14 @@ void Window::SetWindow(const WCHAR* title, DWORD width, DWORD height)
 	if (!hWnd)
 		assert(false); // failed to create window
 
-	ShowWindow(hWnd, SW_SHOWNORMAL);	// show window
+	ShowWindow(hWnd, visible ? SW_SHOWNORMAL : SW_HIDE);
 	Global::g_hWnd = hWnd;
 }
 
-void Window::CreateClientWindow(HINSTANCE hInstance, const WCHAR* title, DWORD width, DWORD height)
+void Window::CreateClientWindow(HINSTANCE hInstance, const WCHAR* title, DWORD width, DWORD height, bool visible)
 {
 	SetRegisterClassWindow(hInstance);	// set window class
-	SetWindow(title, width, height);	// set window
+	SetWindow(title, width, height, visible);	// set window
 	Global::g_hInstance = hInstance;
 }
 

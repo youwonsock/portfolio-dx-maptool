@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Struct.h"
+
 class GameObject;
 
 class Scene
@@ -17,6 +19,7 @@ public:
 	virtual void PostUpdate();
 	virtual void PreRender();
 	virtual void Render();
+	virtual void Render(const RenderContext& context);
 	virtual void PostRender();
 
 	virtual void Release();
@@ -26,6 +29,6 @@ public:
 	virtual void ClearScene();
 
 	//shadow
-	void RenderShadowMap();
+	void RenderShadowMap(const RenderContext& context);
 };
 

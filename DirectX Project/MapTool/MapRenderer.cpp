@@ -4,11 +4,12 @@
 #include "SpaceDivideTree.h"
 #include "ObjectManager.h"
 #include "Engine/ModelRenderer.h"
+#include "DXCore/AssetLocator.h"
 
-// map rendererÀÇ skybox¿Í È¯°æ ¸ÅÇÎÀº skybox ¿ÀºêÁ§Æ®·Î ÀÌÀü ÇÏ°í,
-// shadow´Â manager¸¦ ¸¸µé°Å³ª ShadowRenderer¸¦ ¸¸µé¾î ÀÌÀüÇÏÀÚ.
+// map rendererì˜ skyboxì™€ í™˜ê²½ ë§¤í•‘ì€ skybox ì˜¤ë¸Œì íŠ¸ë¡œ ì´ì „ í•˜ê³ ,
+// shadowëŠ” managerë¥¼ ë§Œë“¤ê±°ë‚˜ ShadowRendererë¥¼ ë§Œë“¤ì–´ ì´ì „í•˜ì.
 
-void MapRenderer::Init()
+void MapRenderer::Init(const Cube& terrainBounds)
 {
 	terrainShader = ResourceManager::GetInstance().Get<Shader>(L"MapToolShader");
 	objectShader = ResourceManager::GetInstance().Get<Shader>(L"ObjectShader");
@@ -16,15 +17,24 @@ void MapRenderer::Init()
 	transformDesc.World = Matrix::Identity;
 	terrainShader->PushTransformData(transformDesc);
 
-	lightDesc.ambient = Vector4(1.f);
-	lightDesc.diffuse = Vector4(1.f);
-	lightDesc.specular = Vector4(1.f);
-	lightDesc.emissive = Vector4(1.0f);
+	lightDesc.ambient = Vector4(0.65f);
+	lightDesc.diffuse = Vector4(0.95f);
+	lightDesc.specular = Vector4(0.65f);
+	lightDesc.emissive = Vector4(0.25f);
+	lightDesc.direction = Vector3(0.5773503f, -0.5773503f, 0.5773503f);
 
 
 	skyboxShader = ResourceManager::GetInstance().Load<Shader>(L"SkyboxShader", L"Shader/MapToolShader/SkyBox.fx");
 	cubemapTexture = std::make_shared<Texture>();
-	cubemapTexture->LoadCubemapTexture(L"../../Res/Textures/Terrain/grassenvmap1024.dds");
+	const auto cubemapPath = dx::AssetLocator::Instance().Resolve("ENV_FantasySky_01");
+	if (!cubemapPath || !cubemapTexture->LoadCubemapTexture(cubemapPath->wstring()))
+	{
+		const std::wstring resolved = cubemapPath ? cubemapPath->wstring() : L"<unresolved>";
+		const std::wstring message = L"Missing cubemap asset [ENV_FantasySky_01] at " + resolved +
+			L"; using generated fallback cubemap\n";
+		OutputDebugStringW(message.c_str());
+		cubemapTexture->CreateCubemapTexture(4, 4);
+	}
 
 
 	cubemapSRV = skyboxShader->GetSRV("CubeMapTexture");
@@ -32,50 +42,56 @@ void MapRenderer::Init()
 
 	box = ResourceManager::GetInstance().Get<Mesh>(L"Cube");
 
-	mappingMesh = ResourceManager::GetInstance().Get<Mesh>(L"Cube");
+	// A sphere exposes a continuous range of reflection vectors, making the
+	// cubemap contribution visually verifiable from a single editor view.
+	mappingMesh = ResourceManager::GetInstance().Get<Mesh>(L"Sphere");
 
-	depthMapShadow.Init();
+	depthMapShadow.Init(terrainBounds, lightDesc.direction);
+	SetNormalMappingEnabled(normalMappingEnabled);
+	SetShadowEnabled(shadowEnabled);
 }
 
 void MapRenderer::Render()
 {
-	//UINT stride = box->GetVertexBuffer()->GetStride();
-	//UINT offset = box->GetVertexBuffer()->GetOffset();
+	if (!environmentMappingEnabled || !mappingMesh || !skyboxShader || !cubemapTexture)
+		return;
+	if (showcaseMode != PortfolioShowcaseMode::None &&
+		showcaseMode != PortfolioShowcaseMode::NormalEnvironment)
+		return;
 
-	//Global::g_immediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	// A compact reflective/refractive marker keeps the original environment
+	// mapping path live in the main pass and makes it part of smoke coverage.
+	const bool materialShowcase = showcaseMode == PortfolioShowcaseMode::NormalEnvironment;
+	const Vector3 scale = materialShowcase ? Vector3(3.5f) : Vector3(4.0f);
+	const Vector3 position = materialShowcase
+		? Vector3(15.0f, 18.0f, -8.0f) : Vector3(28.0f, 14.0f, -18.0f);
+	const Matrix rotation = materialShowcase
+		? Matrix::CreateRotationY(0.55f) * Matrix::CreateRotationX(-0.20f)
+		: Matrix::Identity;
+	transformDesc.World = Matrix::CreateScale(scale) * rotation * Matrix::CreateTranslation(position);
+	skyboxShader->PushTransformData(transformDesc);
 
-	//Global::g_immediateContext->IASetVertexBuffers(0, 1, box->GetVertexBuffer()->GetVertexBuffer().GetAddressOf(), &stride, &offset);
-	//Global::g_immediateContext->IASetIndexBuffer(box->GetIndexBuffer()->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
-
-	//skyboxShader->DrawIndexed(0, 0, box->GetIndexBuffer()->GetIndexCount());
-
-	//// È¯°æ ¸ÅÇÎ
-	//{
-	//	transformDesc.World = Matrix::CreateScale(Vector3(0,1,0));
-
-	//	skyboxShader->PushTransformData(transformDesc);
-
-	//	stride = mappingMesh->GetVertexBuffer()->GetStride();
-	//	offset = mappingMesh->GetVertexBuffer()->GetOffset();
-
-	//	Global::g_immediateContext->IASetVertexBuffers(0, 1, mappingMesh->GetVertexBuffer()->GetVertexBuffer().GetAddressOf(), &stride, &offset);
-	//	Global::g_immediateContext->IASetIndexBuffer(mappingMesh->GetIndexBuffer()->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
-
-	//	skyboxShader->DrawIndexed(0, 1, mappingMesh->GetIndexBuffer()->GetIndexCount());
-	//}
-
-
+	UINT stride = mappingMesh->GetVertexBuffer()->GetStride();
+	UINT offset = mappingMesh->GetVertexBuffer()->GetOffset();
+	Global::g_immediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	Global::g_immediateContext->IASetVertexBuffers(0, 1,
+		mappingMesh->GetVertexBuffer()->GetVertexBuffer().GetAddressOf(), &stride, &offset);
+	Global::g_immediateContext->IASetIndexBuffer(
+		mappingMesh->GetIndexBuffer()->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
+	skyboxShader->DrawIndexed(0, 1, mappingMesh->GetIndexBuffer()->GetIndexCount());
 }
 
-void MapRenderer::RenderShadow()
+void MapRenderer::BeginShadow(const Cube& terrainBounds)
 {
+	depthMapShadow.Update(terrainBounds, lightDesc.direction);
 	depthMapShadow.renderTarget.Begin();
 
 	terrainShader->PushGlobalData(depthMapShadow.lightView, depthMapShadow.lightProj);
 	objectShader->PushGlobalData(depthMapShadow.lightView, depthMapShadow.lightProj);
+}
 
-	SceneManager::GetInstance().GetCurrentScene()->Render();
-
+void MapRenderer::EndShadow()
+{
 	depthMapShadow.renderTarget.End();
 
 	ShadowDesc desc;
@@ -92,6 +108,37 @@ void MapRenderer::RenderShadow()
 
 	terrainShader->PushGlobalData(view, proj);
 	objectShader->PushGlobalData(view, proj);
+}
+
+Camera* MapRenderer::GetShadowCamera()
+{
+	return &depthMapShadow.lightCamera;
+}
+
+UINT MapRenderer::GetShadowResolution() const
+{
+	return depthMapShadow.resolution;
+}
+
+ID3D11ShaderResourceView* MapRenderer::GetShadowMapSrv() const
+{
+	return depthMapShadow.renderTarget.textureSRV.Get();
+}
+
+void MapRenderer::SetNormalMappingEnabled(bool enabled)
+{
+	normalMappingEnabled = enabled;
+	if (objectShader)
+		objectShader->GetScalar("EnableNormalMapping")->SetBool(enabled);
+}
+
+void MapRenderer::SetShadowEnabled(bool enabled)
+{
+	shadowEnabled = enabled;
+	if (terrainShader)
+		terrainShader->GetScalar("EnableDepthShadow")->SetBool(enabled);
+	if (objectShader)
+		objectShader->GetScalar("EnableDepthShadow")->SetBool(enabled);
 }
 
 void MapRenderer::Update()
@@ -111,7 +158,7 @@ void MapRenderer::Update()
 	{
 		double gt = TimeManager::GetInstance().GetGameTime();
 		//lightDesc.direction = Vector3(cosf(gt), -1.0f, sinf(gt));
-		lightDesc.direction = Vector3(1, -1.0f, 1);
+		lightDesc.direction = Vector3(0.5773503f, -0.5773503f, 0.5773503f);
 
 		objectShader->PushLightData(lightDesc);
 		terrainShader->PushLightData(lightDesc);

@@ -1,0 +1,43 @@
+{
+  "resolution": 2048,
+  "license": "CC0",
+  "provider": "Poly Haven via Blender MCP",
+  "textures": {
+    "TEX_HQ_GrassRock": {
+      "sourceId": "aerial_grass_rock",
+      "sourceUrl": "https://polyhaven.com/a/aerial_grass_rock",
+      "files": {
+        "albedo": "TEX_HQ_GrassRock_Albedo.png",
+        "normal": "TEX_HQ_GrassRock_Normal.png",
+        "specular": "TEX_HQ_GrassRock_Specular.png"
+      }
+    },
+    "TEX_HQ_ForestSoil": {
+      "sourceId": "brown_mud_leaves_01",
+      "sourceUrl": "https://polyhaven.com/a/brown_mud_leaves_01",
+      "files": {
+        "albedo": "TEX_HQ_ForestSoil_Albedo.png",
+        "normal": "TEX_HQ_ForestSoil_Normal.png",
+        "specular": "TEX_HQ_ForestSoil_Specular.png"
+      }
+    },
+    "TEX_HQ_CliffRock": {
+      "sourceId": "aerial_rocks_02",
+      "sourceUrl": "https://polyhaven.com/a/aerial_rocks_02",
+      "files": {
+        "albedo": "TEX_HQ_CliffRock_Albedo.png",
+        "normal": "TEX_HQ_CliffRock_Normal.png",
+        "specular": "TEX_HQ_CliffRock_Specular.png"
+      }
+    },
+    "TEX_HQ_Snow": {
+      "sourceId": "snow_02",
+      "sourceUrl": "https://polyhaven.com/a/snow_02",
+      "files": {
+        "albedo": "TEX_HQ_Snow_Albedo.png",
+        "normal": "TEX_HQ_Snow_Normal.png",
+        "specular": "TEX_HQ_Snow_Specular.png"
+      }
+    }
+  }
+}

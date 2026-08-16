@@ -26,12 +26,17 @@ private:
 
 	int rowNum = 0;
 	int colNum = 0;
+	std::array<std::string, 4> textureAssetIds{
+		"TEX_Splat_Red", "TEX_Splat_Green", "TEX_Splat_Blue", "TEX_Splat_White"};
+	std::vector<BYTE> splatRgba;
 
 	float brushScale = 500.0f;
 	int tillingTexNum = 0;
 
 private:
 	void SetSRV();
+	void LoadLayerTextures();
+	void UploadAlpha();
 
 public:
 	void TillingTexture(Vector3 centerPos, float brushSize, std::vector<PNCTVertex>& vertexList, std::vector<UINT>& updateIdxList);
@@ -40,6 +45,15 @@ public:
 	void ShowUI();
 
 	void Init(std::wstring filePath, int rowNum, int colNum);
+	bool Init(int rowNum, int colNum, const std::array<std::string, 4>& textureIds,
+		const std::vector<BYTE>& rgba);
+	bool SetRgba(const std::vector<BYTE>& rgba);
+	const std::vector<BYTE>& GetRgba() const { return splatRgba; }
+	const std::array<std::string, 4>& GetTextureAssetIds() const { return textureAssetIds; }
+	ID3D11ShaderResourceView* GetAlphaSrv() const
+	{
+		return alphaTexture ? alphaTexture->GetShaderResourceView().Get() : nullptr;
+	}
 
 	void Save(std::wstring filePath, std::wstring alphaTexturePath);
 	void Load(std::wstring filePath);

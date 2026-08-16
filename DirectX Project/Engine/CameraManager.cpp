@@ -31,7 +31,7 @@ bool CameraManager::SetMainCamera(std::wstring name)
 
 std::shared_ptr<Camera> CameraManager::GetMainCamera() const
 { 
-	return mainCamera->GetCamera();
+	return mainCamera ? mainCamera->GetCamera() : nullptr;
 }
 
 std::shared_ptr<Camera> CameraManager::GetCamera(std::wstring name) const
@@ -47,7 +47,7 @@ void CameraManager::Init()
 	if (cameraMap.size() == 0)
 	{
 		std::shared_ptr<GameObject> camera = std::make_shared<GameObject>();
-		camera->AddComponent(std::shared_ptr<Camera>());
+		camera->AddComponent(std::make_shared<Camera>());
 
 		AddCamera(L"DefaultCamera", camera);
 		SetMainCamera(L"DefaultCamera");
@@ -82,4 +82,5 @@ void CameraManager::Release()
 		camera.second->Release();
 
 	cameraMap.clear();
+	mainCamera.reset();
 }

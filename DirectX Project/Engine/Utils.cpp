@@ -36,14 +36,30 @@ void Utils::ShowErrorMessage(std::wstring errorMassage)
 
 std::string Utils::WStringToString(const std::wstring& wstr)
 {
-	std::string str(wstr.begin(), wstr.end());
-	return str;
+	if (wstr.empty())
+		return {};
+	const int size = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wstr.data(),
+		static_cast<int>(wstr.size()), nullptr, 0, nullptr, nullptr);
+	if (size <= 0)
+		return {};
+	std::string result(static_cast<std::size_t>(size), '\0');
+	WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wstr.data(),
+		static_cast<int>(wstr.size()), result.data(), size, nullptr, nullptr);
+	return result;
 }
 
 std::wstring Utils::StringToWString(const std::string& str)
 {
-	std::wstring wstr(str.begin(), str.end());
-	return wstr;
+	if (str.empty())
+		return {};
+	const int size = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(),
+		static_cast<int>(str.size()), nullptr, 0);
+	if (size <= 0)
+		return {};
+	std::wstring result(static_cast<std::size_t>(size), L'\0');
+	MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, str.data(),
+		static_cast<int>(str.size()), result.data(), size);
+	return result;
 }
 
 bool Utils::StartsWith(const std::wstring& str, const std::wstring& comp)

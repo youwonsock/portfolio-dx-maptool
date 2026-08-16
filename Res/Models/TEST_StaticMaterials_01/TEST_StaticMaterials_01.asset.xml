@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="TEST_StaticMaterials_01" version="1">
+  <Mesh path="TEST_StaticMaterials_01.mesh"/>
+  <Materials path="TEST_StaticMaterials_01.materials.xml"/>
+  <Animations>
+  </Animations>
+  <LegacyAliases>
+  </LegacyAliases>
+</ModelAsset>

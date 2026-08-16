@@ -1,0 +1,25 @@
+# asset-id|path-relative-to-Res|comma-separated aliases
+ENV_FantasySky_01|Textures/Environment/ENV_FantasySky_01.dds|grassenvmap1024
+TEX_Checkerboard|Textures/Fallback/TEX_Checkerboard.dds|checkerboard
+TEX_Terrain_Grass|Textures/Terrain/grass.jpg|grass
+TEX_Splat_Red|Textures/Terrain/Red.png|
+TEX_Splat_Green|Textures/Terrain/Green.png|
+TEX_Splat_Blue|Textures/Terrain/Blue.png|
+TEX_Splat_White|Textures/Terrain/White.png|
+TEX_HQ_GrassRock|Textures/TerrainHQ/TEX_HQ_GrassRock_Albedo.dds|hq-grass-rock
+TEX_HQ_ForestSoil|Textures/TerrainHQ/TEX_HQ_ForestSoil_Albedo.dds|hq-forest-soil
+TEX_HQ_CliffRock|Textures/TerrainHQ/TEX_HQ_CliffRock_Albedo.dds|hq-cliff-rock
+TEX_HQ_Snow|Textures/TerrainHQ/TEX_HQ_Snow_Albedo.dds|hq-snow
+TEX_TEST_UVGrid_512|Textures/Test/TEX_TEST_UVGrid_512.dds|test-uv-grid
+TEX_TEST_NonSquare_256x128|Textures/Test/TEX_TEST_NonSquare_256x128.dds|test-nonsquare
+TEX_TEST_NormalRG_256x128|Textures/Test/TEX_TEST_NormalRG_256x128.dds|test-normal
+TEX_TEST_SpecularRamp_256x128|Textures/Test/TEX_TEST_SpecularRamp_256x128.dds|test-specular
+LEGACY_Tower|Assets/Descriptors/LEGACY_Tower.asset.xml|Tower,tower
+LEGACY_Cerberus|Assets/Descriptors/LEGACY_Cerberus.asset.xml|Cerberus,cerberus
+LEGACY_Ship|Assets/Descriptors/LEGACY_Ship.asset.xml|Ship,ship
+SM_WatchTower_01|Models/SM_WatchTower_01/SM_WatchTower_01.asset.xml|
+SM_Pine_01|Models/SM_Pine_01/SM_Pine_01.asset.xml|
+SM_Rock_01|Models/SM_Rock_01/SM_Rock_01.asset.xml|
+SK_StoneGolem_01|Models/SK_StoneGolem_01/SK_StoneGolem_01.asset.xml|StoneGolem,Golem
+TEST_StaticMaterials_01|Models/TEST_StaticMaterials_01/TEST_StaticMaterials_01.asset.xml|TestStatic
+TEST_AnimRig4_01|Models/TEST_AnimRig4_01/TEST_AnimRig4_01.asset.xml|TestRig4

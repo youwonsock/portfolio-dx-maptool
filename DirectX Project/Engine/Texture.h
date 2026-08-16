@@ -27,13 +27,13 @@ public:
 	void SetShaderResourceView(ComPtr<ID3D11ShaderResourceView> srv) { shaderResourceView = srv; }
 
 	void CreateTexture(int width, int height);
-	void UpdateTexture(const std::vector<BYTE>& colors);
+	bool UpdateTexture(const std::vector<BYTE>& colors);
 	void SaveTexture(const std::wstring& path);
 
 	void GetTextureRGBAData(std::vector<BYTE>& colors);
 
 	// cubemap 
-	void LoadCubemapTexture(const std::wstring& path);
-	void CreateCubemapTexture(float width, float hight);
+	bool LoadCubemapTexture(const std::wstring& path);
+	void CreateCubemapTexture(UINT width, UINT height);
 };
 

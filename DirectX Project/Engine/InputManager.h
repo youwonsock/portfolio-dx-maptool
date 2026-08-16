@@ -17,15 +17,16 @@ private:
 	friend class Singleton<InputManager>;
 	InputManager() {};
 
-	IDirectInput8* pDirectInput;
-	IDirectInputDevice8* pKeyboardDevice;
-	IDirectInputDevice8* pMouseDevice;
+	IDirectInput8* pDirectInput = nullptr;
+	IDirectInputDevice8* pKeyboardDevice = nullptr;
+	IDirectInputDevice8* pMouseDevice = nullptr;
+	bool enabled = false;
 
-	unsigned char keyboardState[256];
-	KeyState keyStateArr[256];
+	unsigned char keyboardState[256]{};
+	KeyState keyStateArr[256]{};
 
-	KeyState mouseStateArr[4];
-	DIMOUSESTATE mouseState;
+	KeyState mouseStateArr[4]{};
+	DIMOUSESTATE mouseState{};
 
 	POINT mousePoint;
 	Vector2 mousePos;
@@ -42,7 +43,7 @@ private:
 	void ProcessMouseInput();
 
 public:
-	bool Init(HINSTANCE hInstance, HWND hwnd);
+	bool Init(HINSTANCE hInstance, HWND hwnd, bool enableDevices = true);
 	bool Update();
 	void Release();
 

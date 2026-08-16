@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="TEST_AnimRig4_01" version="1">
+  <Mesh path="TEST_AnimRig4_01.mesh"/>
+  <Materials path="TEST_AnimRig4_01.materials.xml"/>
+  <Animations>
+    <Clip name="Idle" path="TEST_AnimRig4_01_Idle.anim"/>
+    <Clip name="Bend" path="TEST_AnimRig4_01_Bend.anim"/>
+    <Clip name="RootMotion" path="TEST_AnimRig4_01_RootMotion.anim"/>
+  </Animations>
+  <LegacyAliases>
+  </LegacyAliases>
+</ModelAsset>

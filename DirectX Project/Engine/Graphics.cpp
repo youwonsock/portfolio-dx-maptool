@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "Graphics.h"
 
+#include "DXCore/Presentation.h"
 #include "ExLib.h"
 
 void Graphics::CreateViewPort(int width, int height, int topLeftX, int topLeftY, int minDepth, int maxDepth)
@@ -71,7 +72,7 @@ void Graphics::CreateDevice()
 
     HRESULT hr = D3D11CreateDevice(
         nullptr,
-        D3D_DRIVER_TYPE::D3D_DRIVER_TYPE_HARDWARE,
+		useWarp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE,
         nullptr,
         flags,
         &featureLevel, 1,
@@ -121,8 +122,10 @@ void Graphics::CreateSwapChain(int wWidth, int wHeight)
         Utils::ShowErrorMessage(hr);
 }
 
-void Graphics::Init()
+void Graphics::Init(bool enableVSync, bool enableWarp)
 {
+	vSync = enableVSync;
+	useWarp = enableWarp;
     CreateDevice();
     CreateSwapChain( Global::g_windowWidth, Global::g_windowHeight);
 
@@ -142,12 +145,88 @@ void Graphics::PreRender()
                 
 }
 
-void Graphics::PostRender()
+bool Graphics::PostRender()
 {
-    pSwapChain->Present(0, 0); 
+	if (!capturePath.empty())
+	{
+		ComPtr<ID3D11Texture2D> backBuffer;
+		DirectX::ScratchImage image;
+		HRESULT captureResult = pSwapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
+		if (SUCCEEDED(captureResult))
+			captureResult = DirectX::CaptureTexture(pDevice.Get(), pImmediateContext.Get(), backBuffer.Get(), image);
+		if (SUCCEEDED(captureResult))
+		{
+			const std::filesystem::path target(capturePath);
+			std::error_code error;
+			if (!target.parent_path().empty())
+				std::filesystem::create_directories(target.parent_path(), error);
+			if (error)
+				captureResult = HRESULT_FROM_WIN32(error.value());
+			else
+				captureResult = DirectX::SaveToWICFile(image.GetImages(), image.GetImageCount(),
+					DirectX::WIC_FLAGS_FORCE_RGB, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG),
+					target.c_str());
+		}
+		capturePath.clear();
+		if (FAILED(captureResult))
+		{
+			OutputDebugStringW((L"Frame capture failed: " + std::to_wstring(captureResult) + L"\n").c_str());
+			return false;
+		}
+	}
+	const HRESULT result = pSwapChain->Present(dx::PresentSyncInterval(vSync), 0);
+	if (FAILED(result))
+	{
+		OutputDebugStringW((L"Present failed: " + std::to_wstring(result) + L"\n").c_str());
+		return false;
+	}
+	return true;
 }
 
-void Graphics::Release()
+bool Graphics::HasDebugErrors() const
 {
+	ComPtr<ID3D11InfoQueue> infoQueue;
+	if (FAILED(pDevice.As(&infoQueue)) || !infoQueue)
+		return false;
+	const UINT64 count = infoQueue->GetNumStoredMessagesAllowedByRetrievalFilter();
+	for (UINT64 index = 0; index < count; ++index)
+	{
+		SIZE_T length = 0;
+		if (FAILED(infoQueue->GetMessage(index, nullptr, &length)) || length == 0) continue;
+		std::vector<BYTE> storage(length);
+		auto* message = reinterpret_cast<D3D11_MESSAGE*>(storage.data());
+		if (FAILED(infoQueue->GetMessage(index, message, &length))) continue;
+		if (message->Severity == D3D11_MESSAGE_SEVERITY_ERROR ||
+			message->Severity == D3D11_MESSAGE_SEVERITY_CORRUPTION)
+		{
+			OutputDebugStringA(message->pDescription);
+			OutputDebugStringA("\n");
+			return true;
+		}
+	}
+	return false;
+}
 
+bool Graphics::Release()
+{
+	const bool hadErrors = HasDebugErrors();
+	if (pImmediateContext)
+	{
+		pImmediateContext->ClearState();
+		pImmediateContext->Flush();
+	}
+	pDepthStencilView.Reset();
+	pDepthStencilBuffer.Reset();
+	pRenderTargetView.Reset();
+	pSwapChain.Reset();
+	pImmediateContext.Reset();
+	Global::g_immediateContext.Reset();
+#ifdef _DEBUG
+	ComPtr<ID3D11Debug> debug;
+	if (SUCCEEDED(pDevice.As(&debug)) && debug)
+		debug->ReportLiveDeviceObjects(D3D11_RLDO_DETAIL | D3D11_RLDO_IGNORE_INTERNAL);
+#endif
+	Global::g_device.Reset();
+	pDevice.Reset();
+	return !hadErrors;
 }

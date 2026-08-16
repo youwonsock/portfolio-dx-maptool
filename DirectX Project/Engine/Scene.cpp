@@ -45,6 +45,11 @@ void Scene::PreRender()
 
 void Scene::Render()
 {
+	Render({RenderPass::Main, CameraManager::GetInstance().GetMainCamera().get()});
+}
+
+void Scene::Render(const RenderContext& context)
+{
 	/*for (auto& gameObjects : gameObjectsMap)
 	{
 		for (auto& gameObject : gameObjects.second)
@@ -54,7 +59,10 @@ void Scene::Render()
 
 	//instance render
 	std::vector<std::shared_ptr<GameObject>> temp;
-	auto& frustum =	CameraManager::GetInstance().GetMainCamera()->GetFrustum();
+	Camera* camera = context.cullingCamera;
+	if (!camera)
+		camera = CameraManager::GetInstance().GetMainCamera().get();
+	auto& frustum = camera->GetFrustum();
 
 	for (auto& gameObject : gameObjects)
 	{
@@ -86,6 +94,8 @@ void Scene::Release()
 {
 	for (auto& gameObject : gameObjects)
 		gameObject->Release();
+	gameObjects.clear();
+	lights.clear();
 }
 
 void Scene::Add(std::shared_ptr<GameObject> gameObject)
@@ -110,12 +120,26 @@ void Scene::ClearScene()
 	lights.clear();
 }
 
-void Scene::RenderShadowMap()
+void Scene::RenderShadowMap(const RenderContext& context)
 {
 	std::vector<std::shared_ptr<GameObject>> temp;
-
 	for (auto& gameObject : gameObjects)
-		temp.push_back(gameObject);
+	{
+		bool visible = true;
+		if (context.cullingCamera)
+		{
+			auto& frustum = context.cullingCamera->GetFrustum();
+			for (const auto& plane : frustum.planes)
+			{
+				if (!Collision::CubeToPlane(gameObject->GetTransform()->GetBoundingBox(), plane))
+				{
+					visible = false;
+					break;
+				}
+			}
+		}
+		if (visible) temp.push_back(gameObject);
+	}
 
 	InstancingManager::GetInstance().Render(temp, true);
 }

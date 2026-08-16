@@ -44,7 +44,7 @@ private:
 	Vector2 GetHeight();
 
 public:
-	void Render();
+	void Render(UINT shaderPass = 0);
 
 	void SetVertexBuffer();
 	void UpdateVertexBuffer();

@@ -57,6 +57,9 @@
     <ClInclude Include="MapTool.h">
       <Filter>소스 파일\Main</Filter>
     </ClInclude>
+	<ClInclude Include="PortfolioShowcase.h">
+	  <Filter>소스 파일\Main</Filter>
+	</ClInclude>
     <ClInclude Include="SpaceDivideTree.h">
       <Filter>소스 파일\MapToolClasses\Tree</Filter>
     </ClInclude>

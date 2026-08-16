@@ -1,6 +1,6 @@
 #include "MapToolLight.fx"
  
-// instancing Àû¿ë ½Ã ¿ùµå Çà·Ä º¯°æ ÇÊ¿ä (º°µµÀÇ ½¦ÀÌ´õ ÇÔ¼ö¸¦ ¸¸µé±î?)
+// instancing ì ìš© ì‹œ ì›”ë“œ í–‰ë ¬ ë³€ê²½ í•„ìš” (ë³„ë„ì˜ ì‰ì´ë” í•¨ìˆ˜ë¥¼ ë§Œë“¤ê¹Œ?)
 
 MeshOutput VS_Model(VertexModel input)
 {
@@ -18,7 +18,7 @@ MeshOutput VS_Model(VertexModel input)
     float3 tangent = mul(input.tangent, (float3x3) input.world);
     float3x3 TBNMat = ComputeTBN(normal, tangent);
     
-    float depth = output.position.z;// * 1.0f / (1300.0f - 1.0f) + -1.0f / (1300.0f - 1.0f);
+    float depth = output.position.z / output.position.w;
     output.color = float4(depth, depth, depth, 1); // depth value
     
     output.eye = normalize(GetCameraPosition() - output.worldPosition.xyz);
@@ -53,23 +53,36 @@ cbuffer InstancedKeyframeBuffer
 uint BoneIndex;
 Texture2DArray TransformMap;
 
-matrix GetAnimationMatrix(VertexModel input)
+matrix LoadAnimationMatrix(int boneIndex, int currFrame, int animIndex)
 {
-    int animIndex = Keyframes[input.instanceID].animIndex;
-    int currFrame = Keyframes[input.instanceID].currentFrame;
-    
     float4 c0, c1, c2, c3;
 
     matrix curr = 0;
     
-    c0 = TransformMap.Load(int4(BoneIndex * 4 + 0, currFrame, animIndex, 0));
-    c1 = TransformMap.Load(int4(BoneIndex * 4 + 1, currFrame, animIndex, 0));
-    c2 = TransformMap.Load(int4(BoneIndex * 4 + 2, currFrame, animIndex, 0));
-    c3 = TransformMap.Load(int4(BoneIndex * 4 + 3, currFrame, animIndex, 0));
+    c0 = TransformMap.Load(int4(boneIndex * 4 + 0, currFrame, animIndex, 0));
+    c1 = TransformMap.Load(int4(boneIndex * 4 + 1, currFrame, animIndex, 0));
+    c2 = TransformMap.Load(int4(boneIndex * 4 + 2, currFrame, animIndex, 0));
+    c3 = TransformMap.Load(int4(boneIndex * 4 + 3, currFrame, animIndex, 0));
     
     curr = matrix(c0, c1, c2, c3);
 
     return curr;
+}
+
+matrix GetAnimationMatrix(VertexModel input)
+{
+    int animIndex = Keyframes[input.instanceID].animIndex;
+    int currFrame = Keyframes[input.instanceID].currentFrame;
+    float totalWeight = dot(input.blendWeights, 1.0f);
+    if (totalWeight <= 0.0001f)
+        return LoadAnimationMatrix(BoneIndex, currFrame, animIndex);
+
+    matrix result = 0;
+    result += LoadAnimationMatrix((int)input.blendIndices.x, currFrame, animIndex) * input.blendWeights.x;
+    result += LoadAnimationMatrix((int)input.blendIndices.y, currFrame, animIndex) * input.blendWeights.y;
+    result += LoadAnimationMatrix((int)input.blendIndices.z, currFrame, animIndex) * input.blendWeights.z;
+    result += LoadAnimationMatrix((int)input.blendIndices.w, currFrame, animIndex) * input.blendWeights.w;
+    return result / totalWeight;
 }
 
 MeshOutput VS_Animation(VertexModel input)
@@ -81,12 +94,16 @@ MeshOutput VS_Animation(VertexModel input)
     output.position = mul(output.position, input.world);
     output.worldPosition = output.position;
     output.position = mul(output.position, ViewProjection);
+	output.color = float4(output.position.z / output.position.w,
+		output.position.z / output.position.w, output.position.z / output.position.w, 1.0f);
     
     output.uv = input.uv;
     
-    //temp
-    output.eye = normalize(GetCameraPosition() - output.worldPosition.xyz);
-    output.lightDir = mul(GlobalLight.direction, (float3x3) input.world);
+    float3 normal = mul(mul(input.normal, (float3x3)m), (float3x3)input.world);
+    float3 tangent = mul(mul(input.tangent, (float3x3)m), (float3x3)input.world);
+    float3x3 TBNMat = ComputeTBN(normal, tangent);
+    output.eye = mul(normalize(GetCameraPosition() - output.worldPosition.xyz), TBNMat);
+    output.lightDir = mul(GlobalLight.direction, TBNMat);
     
     output.shadow = mul(output.worldPosition, ShadowViewProjection);
     
@@ -104,9 +121,15 @@ MeshOutput VS_Animation(VertexModel input)
 float4 PS(MeshOutput input) : SV_TARGET
 {
     float4 map = NormalMap.Sample(LinearSampler, input.uv);
-    float3 tangentSpaceNormal = (map * 2.0f) - 1.0f;
-    
-    return ComputeLight(tangentSpaceNormal, input.uv, input.eye, input.lightDir) * GetAlbedo(input.uv, input.shadow);
+    float2 normalXY = map.rg * 2.0f - 1.0f;
+    float3 tangentSpaceNormal = EnableNormalMapping
+        ? float3(normalXY, sqrt(saturate(1.0f - dot(normalXY, normalXY))))
+        : float3(0.0f, 0.0f, 1.0f);
+    float4 albedo = DiffuseMap.Sample(LinearSampler, input.uv);
+
+    float4 color = albedo * ComputeLight(tangentSpaceNormal, input.uv, input.eye, input.lightDir) *
+        GetShadowFactor(input.shadow);
+    return EncodeSrgbOutput(color);
 }
 
 float4 PS_Depth(MeshOutput input) : SV_TARGET
@@ -120,4 +143,5 @@ technique11 T0
     PASS_VP(P1, VS_Animation, PS)
 
     PASS_VP(P2, VS_Model, PS_Depth)
+    PASS_VP(P3, VS_Animation, PS_Depth)
 };

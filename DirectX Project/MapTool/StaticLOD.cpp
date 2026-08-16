@@ -3,35 +3,39 @@
 
 #include "SectionNode.h"
 
+#include <bit>
+
 void StaticLOD::SetLod(DWORD width, DWORD numDepth)
 {
-	cellNum = (int)((width - 1) / pow(2.0f, (float)numDepth));
-	patchLodCount = (int)((log((float)cellNum) / log(2.0f)));
+	Release();
+	cellNum = (width - 1u) >> numDepth;
+	cellNum = cellNum == 0 ? 1 : cellNum;
+	patchLodCount = std::bit_width(cellNum) - 1u;
 
 	ComputeStaticLodIndex();
 }
 
+void StaticLOD::Prepare(const std::vector<std::shared_ptr<SectionNode>>& nodes)
+{
+	// All levels must be stable before any edge type reads a neighbor.
+	for (const auto& node : nodes)
+		if (node) GetLodSubIndex(node);
+	for (const auto& node : nodes)
+		if (node) GetLodType(node);
+}
+
 std::shared_ptr<IndexBuffer>& StaticLOD::GetLodIndexBuffer(std::shared_ptr<SectionNode>& pNode)
 {
-	GetLodSubIndex(pNode);
-	GetLodType(pNode);
-
+	if (pNode->lodLevel >= lodDataList.size()) pNode->lodLevel = 0;
+	if (pNode->lodType >= lodDataList[pNode->lodLevel]->indexBufferList.size()) pNode->lodType = 0;
 	return lodDataList[pNode->lodLevel]->indexBufferList[pNode->lodType];
 }
 
 void StaticLOD::GetLodSubIndex(std::shared_ptr<SectionNode> pNode)
 {
-	int iNumPatchIndex = cellNum;
-
 	float fRatio = GetExpansionRatio(pNode->boundingBox.center);
-	DWORD dwCurentRatio = (DWORD)(fRatio * patchLodCount);
-	DWORD dwMaxRatio = (DWORD)(fRatio * patchLodCount + 0.5f);
-	DWORD dwMinRatio = (DWORD)(fRatio * patchLodCount - 0.5f);
-
-	pNode->lodLevel = dwCurentRatio;
-	
-	if ((DWORD)patchLodCount < pNode->lodLevel)
-		pNode->lodLevel -= 1;
+	const DWORD requestedLevel = static_cast<DWORD>(fRatio * patchLodCount);
+	pNode->lodLevel = requestedLevel < patchLodCount ? requestedLevel : patchLodCount;
 }
 
 void StaticLOD::GetLodType(std::shared_ptr<SectionNode> pNode)
@@ -75,7 +79,7 @@ void StaticLOD::ComputeStaticLodIndex()
 		lodDataList[i]->level = i;
 	}
 
-	// ·¹º§ 0
+	// ë ˆë²¨ 0
 	lodDataList[0]->indicesList.resize(1);
 
 	for (DWORD dwRow = 0; dwRow < (DWORD)cellNum; dwRow++)
@@ -97,10 +101,10 @@ void StaticLOD::ComputeStaticLodIndex()
 	}
 	CreateIndexBuffer(lodDataList[0]);
 
-	// ·¹º§ 1ºÎÅÍ ~  m_iPatchLodCount+1
+	// ë ˆë²¨ 1ë¶€í„° ~  m_iPatchLodCount+1
 	for (DWORD dwLevel = 0; dwLevel < (DWORD)patchLodCount; dwLevel++)
 	{
-		// ÃÖ¼Ò ÆÐÄ¡ÀÇ Å©±â°¡( 0 - 1 - 2 ) Á¤Á¡ 3°³ ÀÌ±â ¶§¹®¿¡ ·¹º§=0 ÀÏ °æ¿ì ¿ÀÇÁ¼Â=2ÀÌ¾î¾ß ÇÑ´Ù.
+		// ìµœì†Œ íŒ¨ì¹˜ì˜ í¬ê¸°ê°€( 0 - 1 - 2 ) ì •ì  3ê°œ ì´ê¸° ë•Œë¬¸ì— ë ˆë²¨=0 ì¼ ê²½ìš° ì˜¤í”„ì…‹=2ì´ì–´ì•¼ í•œë‹¤.
 		DWORD dwOffset = (DWORD)(pow(2.0f, float(dwLevel) + 1));
 		DWORD dwNumCell = (cellNum / dwOffset);
 
@@ -245,9 +249,9 @@ float StaticLOD::GetExpansionRatio(Vector3 center)
 	if (fDistance > farRange)
 		return 1.0f;
 
-	float fRatio = fDistance / farRange;
+	float fRatio = farRange > 0.0f ? fDistance / farRange : 1.0f;
 
-	return fRatio;
+	return std::clamp(fRatio, 0.0f, 1.0f);
 }
 
 void StaticLOD::Release()

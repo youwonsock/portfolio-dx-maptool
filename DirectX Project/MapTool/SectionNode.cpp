@@ -59,7 +59,7 @@ Vector2 SectionNode::GetHeight()
     return vHeight;
 }
 
-void SectionNode::Render()
+void SectionNode::Render(UINT shaderPass)
 {
 	if (vertexBuffer == nullptr || indexBuffer == nullptr || shader == nullptr)
 		return;
@@ -72,7 +72,7 @@ void SectionNode::Render()
 	Global::g_immediateContext->IASetVertexBuffers(0, 1, vertexBuffer->GetVertexBuffer().GetAddressOf(), &stride, &offset);
 	Global::g_immediateContext->IASetIndexBuffer(indexBuffer->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
 
-	shader->DrawIndexed(0, 0, indexBuffer->GetIndexCount());
+	shader->DrawIndexed(0, shaderPass, indexBuffer->GetIndexCount());
 }
 
 void SectionNode::SetVertexBuffer()

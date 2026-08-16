@@ -98,9 +98,11 @@ void ModelAnimator::CreateAnimationTransform(UINT index)
 	std::vector<Matrix> tempAnimBoneTransforms(MAX_MODEL_TRANSFORMS, Matrix::Identity);
 	std::shared_ptr<ModelAnimation> animation = model->GetAnimationByIndex(index);
 
-	for (UINT i = 0; i < animation->frameCount; ++i)
+	const UINT frameCount = (std::min)(animation->frameCount, static_cast<UINT>(MAX_MODEL_KEYFRAMES));
+	const UINT boneCount = (std::min)(model->GetBoneCount(), static_cast<UINT>(MAX_MODEL_TRANSFORMS));
+	for (UINT i = 0; i < frameCount; ++i)
 	{
-		for (UINT j = 0; j < model->GetBoneCount(); ++j)
+		for (UINT j = 0; j < boneCount; ++j)
 		{
 			std::shared_ptr<ModelBone> bone = model->GetBoneByIndex(j);
 			Matrix matAnimation;
@@ -157,7 +159,8 @@ std::wstring ModelAnimator::GetModelName() const
 
 InstanceID ModelAnimator::GetInstanceID() const
 {
-	return std::make_pair((UINT)model.get(), (UINT)shader.get());
+	return std::make_pair(reinterpret_cast<std::uintptr_t>(model.get()),
+		reinterpret_cast<std::uintptr_t>(shader.get()));
 }
 
 void ModelAnimator::RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer)
@@ -172,7 +175,7 @@ void ModelAnimator::RenderInstancing(std::shared_ptr<class InstancingBuffer>& in
 	// Bones
 	BoneDesc boneDesc;
 
-	const UINT boneCount = model->GetBoneCount();
+	const UINT boneCount = (std::min)(model->GetBoneCount(), static_cast<UINT>(MAX_MODEL_TRANSFORMS));
 	for (UINT i = 0; i < boneCount; i++)
 	{
 		std::shared_ptr<ModelBone> bone = model->GetBoneByIndex(i);
@@ -206,13 +209,15 @@ void ModelAnimator::UpdateTweenData()
 
 	{
 		std::shared_ptr<ModelAnimation> currentAnim = model->GetAnimationByIndex(desc.curr.animIdx);
-		if (currentAnim)
+		if (currentAnim && currentAnim->frameCount > 0 && currentAnim->frameRate > 0.f && desc.curr.speed > 0.f)
 		{
-			float timePerFrame = 1 / (currentAnim->frameRate * desc.curr.speed);
+			desc.curr.currentFrame %= currentAnim->frameCount;
+			desc.curr.nextFrame = (desc.curr.currentFrame + 1) % currentAnim->frameCount;
+			const float timePerFrame = 1.f / (currentAnim->frameRate * desc.curr.speed);
 
-			if (desc.curr.sumTime >= timePerFrame)
+			while (desc.curr.sumTime >= timePerFrame)
 			{
-				desc.curr.sumTime = 0;
+				desc.curr.sumTime -= timePerFrame;
 				desc.curr.currentFrame = (desc.curr.currentFrame + 1) % currentAnim->frameCount;
 				desc.curr.nextFrame = (desc.curr.currentFrame + 1) % currentAnim->frameCount;
 			}
@@ -252,11 +257,12 @@ void ModelAnimator::UpdateTweenData()
 				frameCount = nextAnim->frameCount;
 			}
 
-			float timePerFrame = 1.f / (frameRate * desc.next.speed);
+			const float safeSpeed = (std::max)(desc.next.speed, 0.0001f);
+			const float timePerFrame = 1.f / (frameRate * safeSpeed);
 
-			if (desc.next.ratio >= 1.f)
+			while (desc.next.sumTime >= timePerFrame)
 			{
-				desc.next.sumTime = 0;
+				desc.next.sumTime -= timePerFrame;
 
 				desc.next.currentFrame = (desc.next.currentFrame + 1) % frameCount;
 				desc.next.nextFrame = (desc.next.currentFrame + 1) % frameCount;

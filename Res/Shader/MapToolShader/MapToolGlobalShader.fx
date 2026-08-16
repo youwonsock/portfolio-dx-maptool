@@ -33,8 +33,8 @@ struct VertexModel
     float3 tangent : TANGENT;
     
     // skinning animation
-    // float4 blendIndices : BLENDINDICES;
-    // float4 blendWeights : BLENDWEIGHT;
+    float4 blendIndices : BLENDINDICES;
+    float4 blendWeights : BLENDWEIGHT;
     
     uint instanceID : SV_INSTANCEID;
     matrix world : INST;

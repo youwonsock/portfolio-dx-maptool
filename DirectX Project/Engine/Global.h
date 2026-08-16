@@ -5,6 +5,7 @@
 #include "TimeManager.h"
 #include "ImGuiManager.h"	
 #include "InstancingManager.h"
+#include "RenderManager.h"
 #include "SceneManager.h"
 #include "CameraManager.h"
 

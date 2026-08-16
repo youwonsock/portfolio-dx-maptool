@@ -6,12 +6,25 @@ struct ModelAnimation;
 struct Cube;
 class Material;
 
+struct ModelAnimationAsset
+{
+	std::wstring name;
+	std::filesystem::path path;
+};
+
+struct ModelAssetDescriptor
+{
+	std::wstring assetId;
+	std::filesystem::path descriptorPath;
+	std::filesystem::path meshPath;
+	std::filesystem::path materialPath;
+	std::vector<ModelAnimationAsset> animations;
+	std::vector<std::wstring> legacyAliases;
+};
+
 class Model : public std::enable_shared_from_this<Model>, public ResourceBase
 {
 private:
-	std::wstring modelPath = L"../../Res/Models/";
-	std::wstring texturePath = L"../../Res/Textures/";
-	
 	std::shared_ptr<ModelBone> root = nullptr;
 	std::vector<std::shared_ptr<Material>> materials;
 	std::vector<std::shared_ptr<ModelBone>> bones;
@@ -28,9 +41,11 @@ public:
 
 	bool HasAnimation() { return (animations.size() > 0); };
 
-	void ReadMaterial(std::wstring filename);
-	void ReadModel(std::wstring filename);
-	void ReadAnimation(std::wstring filename);
+	bool ReadMaterial(const std::filesystem::path& filename);
+	bool ReadModel(const std::filesystem::path& filename);
+	bool ReadAnimation(const std::filesystem::path& filename, const std::wstring& clipName = L"");
+	bool ReadAsset(const ModelAssetDescriptor& descriptor);
+	static std::optional<ModelAssetDescriptor> ParseAssetDescriptor(const std::filesystem::path& descriptorPath);
 
 	UINT GetMaterialCount() { return static_cast<UINT>(materials.size()); }
 	std::vector<std::shared_ptr<Material>>& GetMaterials() { return materials; }

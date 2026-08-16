@@ -11,7 +11,7 @@ void TextureDemo::Init()
 
 	geometry = std::make_shared<Geometry<VertexTextureData>>();
 	GeometryHelper::CreateGrid(geometry,10,10);
-	texture = ResourceManager::GetInstance().Load<Texture>(L"Chim",L"../../Res/IMG/Chim.jpg");
+	texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"IMG/Chim.jpg");
 
 	vertexBuffer = std::make_shared<VertexBuffer>();
 	vertexBuffer->CreateVertexBuffer(geometry->GetVertices());

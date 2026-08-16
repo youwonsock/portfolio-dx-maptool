@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="SM_Pine_01" version="1">
+  <Mesh path="SM_Pine_01.mesh"/>
+  <Materials path="SM_Pine_01.materials.xml"/>
+  <Animations>
+  </Animations>
+  <LegacyAliases>
+  </LegacyAliases>
+</ModelAsset>

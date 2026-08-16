@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="LEGACY_Cerberus" version="1">
+  <Mesh path="../../Models/cerberus/cerberus.mesh"/>
+  <Materials path="../../Textures/cerberus/cerberus.xml"/>
+  <Animations/>
+  <LegacyAliases><Alias name="Cerberus"/></LegacyAliases>
+</ModelAsset>

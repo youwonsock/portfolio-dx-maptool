@@ -15,6 +15,9 @@ private:
 	ComPtr<ID3D11DepthStencilView>  pDepthStencilView;
 
 	Viewport viewport;
+	bool vSync = false;
+	bool useWarp = false;
+	std::wstring capturePath;
 
 	Color clearColor = { 0.5f, 0.5f, 0.5f, 1.0f };
 private:
@@ -25,9 +28,11 @@ private:
 	void CreateDepthStencilView();
 
 public:
-	void Init();
+	void Init(bool enableVSync = false, bool enableWarp = false);
 	void PreRender();
-	void PostRender();
-	void Release();
+	bool PostRender();
+	void SetCapturePath(std::wstring path) { capturePath = std::move(path); }
+	bool Release();
+	bool HasDebugErrors() const;
 };
 

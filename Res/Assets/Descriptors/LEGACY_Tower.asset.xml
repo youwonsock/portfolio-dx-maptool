@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="LEGACY_Tower" version="1">
+  <Mesh path="../../Models/Tower/Tower.mesh"/>
+  <Materials path="../../Textures/Tower/Tower.xml"/>
+  <Animations/>
+  <LegacyAliases><Alias name="Tower"/></LegacyAliases>
+</ModelAsset>

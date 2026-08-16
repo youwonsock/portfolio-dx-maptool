@@ -26,17 +26,12 @@ using namespace DirectX::PackedVector;
 #include <wrl.h>
 
 // additional Lib header
-#include "DirectXTex/DirectXTex.h"
-#include "DirectXTex/DirectXTex.inl"
-#include "FMOD/fmod.h"
-#include "FMOD/fmod.hpp"
-#include <FX11/d3dx11effect.h>
+#include <DirectXTex.h>
+#include <Effects11/d3dx11effect.h>
 
-#include <Assimp/Importer.hpp>
-#include <Assimp/scene.h>
-#include <Assimp/postprocess.h>
-
-#include "FBXSDK/fbxsdk.h"
+#include <assimp/Importer.hpp>
+#include <assimp/scene.h>
+#include <assimp/postprocess.h>
 
 #include "EXLibHeaders.h"
 
@@ -47,34 +42,27 @@ using namespace DirectX::PackedVector;
 
 #pragma comment (lib, "dinput8.lib")
 #pragma comment (lib, "dxguid.lib")
+#pragma comment (lib, "Shell32.lib")
 
 // link direct 2d library
 #pragma comment (lib, "d2d1.lib")
 #pragma comment (lib, "dwrite.lib")
 
 // link additional Lib library
+#pragma comment(lib, "DirectXTex.lib")
+#pragma comment(lib, "Effects11.lib")
 #ifdef _DEBUG
-#pragma comment(lib, "DirectXTex\\DirectXTex_debug.lib")
-#pragma comment(lib, "FX11\\Effects11d.lib")
-
-#pragma comment(lib, "FBXSDK\\debug\\libfbxsdk-md.lib")
-#pragma comment(lib, "FBXSDK\\debug\\libxml2-md.lib")
-#pragma comment(lib, "FBXSDK\\debug\\zlib-md.lib")
-
-#pragma comment(lib, "Assimp\\assimp-vc143-mtd.lib")
+#pragma comment(lib, "assimp-vc143-mtd.lib")
+#pragma comment(lib, "minizipsd.lib")
+#pragma comment(lib, "zsd.lib")
 #else
-#pragma comment(lib, "DirectXTex\\DirectXTex.lib")
-#pragma comment(lib, "FX11\\Effects11.lib")
-
-#pragma comment(lib, "FBXSDK\\release\\libfbxsdk-md.lib")
-#pragma comment(lib, "FBXSDK\\release\\libxml2-md.lib")
-#pragma comment(lib, "FBXSDK\\release\\zlib-md.lib")
-
-#pragma comment(lib, "Assimp\\assimp-vc143-mt.lib")
+#pragma comment(lib, "assimp-vc143-mt.lib")
+#pragma comment(lib, "minizips.lib")
+#pragma comment(lib, "zs.lib")
 #endif
-
-#pragma comment (lib, "FMOD\\fmod_vc.lib")
-#pragma comment(lib, "Engine\\Engine.lib")
+#pragma comment(lib, "poly2tri.lib")
+#pragma comment(lib, "polyclipping.lib")
+#pragma comment(lib, "pugixml.lib")
 
 using namespace DirectX;						// for DirectXMath
 using namespace Microsoft::WRL;					// for ComPtr

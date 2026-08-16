@@ -39,7 +39,8 @@ void ModelRenderer::SetModel(std::shared_ptr<Model> model)
 
 InstanceID ModelRenderer::GetInstanceID() const
 {
-	return std::make_pair((UINT)model.get(), (UINT)shader.get());
+	return std::make_pair(reinterpret_cast<std::uintptr_t>(model.get()),
+		reinterpret_cast<std::uintptr_t>(shader.get()));
 }
 
 void ModelRenderer::RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer)
@@ -119,20 +120,20 @@ void ModelRenderer::UpdateKeyframeDesc()
 	desc.sumTime += TimeManager::GetInstance().GetDeltaTime();
 
 	std::shared_ptr<ModelAnimation> currentAnim = model->GetAnimationByIndex(desc.animIdx);
-	if (currentAnim)
+	if (currentAnim && currentAnim->frameCount > 0 && currentAnim->frameRate > 0.f && desc.speed > 0.f)
 	{
-		float timePerFrame = 1 / (currentAnim->frameRate * desc.speed * 0.5f);
+		desc.currentFrame %= currentAnim->frameCount;
+		desc.nextFrame = (desc.currentFrame + 1) % currentAnim->frameCount;
+		const float timePerFrame = 1.f / (currentAnim->frameRate * desc.speed * 0.5f);
 
-		if (desc.sumTime >= timePerFrame)
+		while (desc.sumTime >= timePerFrame)
 		{
-			desc.sumTime = 0;
+			desc.sumTime -= timePerFrame;
 			desc.currentFrame = (desc.currentFrame + 1) % currentAnim->frameCount;
-
-			if (currentAnim->frameCount < desc.currentFrame)
-				desc.currentFrame = 0;
+			desc.nextFrame = (desc.currentFrame + 1) % currentAnim->frameCount;
 		}
 
-		desc.ratio = (desc.sumTime / timePerFrame);
+		desc.ratio = desc.sumTime / timePerFrame;
 	}
 }
 
@@ -209,10 +210,13 @@ void ModelRenderer::CreateTexture()
 void ModelRenderer::CreateAnimationTransform(UINT index)
 {
 	std::shared_ptr<ModelAnimation> animation = model->GetAnimationByIndex(index);
+	std::vector<Matrix> globalTransforms(MAX_MODEL_TRANSFORMS, Matrix::Identity);
 
-	for (UINT i = 0; i < animation->frameCount; ++i)
+	const UINT frameCount = (std::min)(animation->frameCount, static_cast<UINT>(MAX_MODEL_KEYFRAMES));
+	const UINT boneCount = (std::min)(model->GetBoneCount(), static_cast<UINT>(MAX_MODEL_TRANSFORMS));
+	for (UINT i = 0; i < frameCount; ++i)
 	{
-		for (UINT j = 0; j < model->GetBoneCount(); ++j)
+		for (UINT j = 0; j < boneCount; ++j)
 		{
 			std::shared_ptr<ModelBone> bone = model->GetBoneByIndex(j);
 			Matrix matAnimation;
@@ -235,7 +239,10 @@ void ModelRenderer::CreateAnimationTransform(UINT index)
 				matAnimation = Matrix::Identity;
 			}
 
-			animTransforms[index].transforms[i][j] = matAnimation;
+			const int parentIndex = bone->parentIndex;
+			const Matrix parent = parentIndex >= 0 ? globalTransforms[parentIndex] : Matrix::Identity;
+			globalTransforms[j] = matAnimation * parent;
+			animTransforms[index].transforms[i][j] = bone->transform.Invert() * globalTransforms[j];
 		}
 	}
 }

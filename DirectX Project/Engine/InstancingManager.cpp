@@ -6,6 +6,7 @@
 #include "MeshRenderer.h"
 #include "ModelRenderer.h"
 #include "ModelAnimator.h"
+#include "Model.h"
 
 #include "Transform.h"
 #include "Shader.h"
@@ -13,6 +14,8 @@
 void InstancingManager::Render(std::vector<std::shared_ptr<GameObject>>& gameObjects, bool renderShadow)
 {
 	this->renderShadow = renderShadow;
+	workingStats = {};
+	workingStats.visibleObjects = static_cast<std::uint32_t>(gameObjects.size());
 
 	ClearData();
 	ClearBuffer();
@@ -20,6 +23,11 @@ void InstancingManager::Render(std::vector<std::shared_ptr<GameObject>>& gameObj
 	RenderMeshRenderer(gameObjects);
 	RenderModelRenderer(gameObjects);
 	RenderAnimRenderer(gameObjects);
+
+	if (renderShadow)
+		lastShadowStats = workingStats;
+	else
+		lastMainStats = workingStats;
 }
 
 void InstancingManager::RenderMeshRenderer(std::vector<std::shared_ptr<GameObject>>& gameObjects)
@@ -38,6 +46,9 @@ void InstancingManager::RenderMeshRenderer(std::vector<std::shared_ptr<GameObjec
 	for (auto& pair : cache)
 	{
 		const std::vector<std::shared_ptr<GameObject>>& gameObjects = pair.second;
+		++workingStats.instanceGroups;
+		workingStats.staticInstances += static_cast<std::uint32_t>(gameObjects.size());
+		++workingStats.drawBatches;
 
 		const InstanceID instanceID = pair.first;
 
@@ -69,35 +80,51 @@ void InstancingManager::RenderModelRenderer(std::vector<std::shared_ptr<GameObje
 		cache[instanceID].push_back(gameObject);
 	}
 
-	// object shader pass ¼³Á¤, view, proj ¼³Á¤
+	// object shader pass ì„¤ì •, view, proj ì„¤ì •
 
 	for (auto& pair : cache)
 	{
-		std::shared_ptr<InstancedKeyFrameDesc> keyFramesDesc = std::make_shared<InstancedKeyFrameDesc>();
-
-		const std::vector<std::shared_ptr<GameObject>>& gameObjects = pair.second;
+		const std::vector<std::shared_ptr<GameObject>>& groupedObjects = pair.second;
 		const InstanceID instanceID = pair.first;
+		auto modelRenderer = groupedObjects.front()->GetModelRenderer();
 
-		for (int i = 0; i < gameObjects.size(); ++i)
+		const bool animated = modelRenderer->GetModel() && modelRenderer->GetModel()->HasAnimation();
+		++workingStats.instanceGroups;
+		if (animated)
+			workingStats.animatedInstances += static_cast<std::uint32_t>(groupedObjects.size());
+		else
+			workingStats.staticInstances += static_cast<std::uint32_t>(groupedObjects.size());
+		const std::uint32_t meshCount = modelRenderer->GetModel()
+			? modelRenderer->GetModel()->GetMeshCount() : 0u;
+		const std::uint32_t chunks = static_cast<std::uint32_t>(
+			(groupedObjects.size() + MAX_MODEL_INSTANCE - 1u) / MAX_MODEL_INSTANCE);
+		workingStats.drawBatches += meshCount * chunks;
+		modelRenderer->SetPass(renderShadow ? (animated ? 3 : 2) : (animated ? 1 : 0));
+
+		for (size_t begin = 0; begin < groupedObjects.size(); begin += MAX_MODEL_INSTANCE)
 		{
-			const std::shared_ptr<GameObject>& gameObj = gameObjects[i];
+			auto keyFramesDesc = std::make_shared<InstancedKeyFrameDesc>();
+			const size_t end = (std::min)(begin + static_cast<size_t>(MAX_MODEL_INSTANCE), groupedObjects.size());
 
-			InstancingData data;
-			data.world = gameObj->GetTransform()->GetWorldMatrix();
+			if (buffers.find(instanceID) == buffers.end())
+				buffers[instanceID] = std::make_shared<InstancingBuffer>();
+			std::shared_ptr<InstancingBuffer>& buffer = buffers[instanceID];
+			buffer->ClearData();
 
-			AddData(instanceID, data);
+			for (size_t index = begin; index < end; ++index)
+			{
+				const auto& gameObject = groupedObjects[index];
+				InstancingData data{gameObject->GetTransform()->GetWorldMatrix()};
+				buffer->AddData(data);
 
-			gameObj->GetModelRenderer()->UpdateKeyframeDesc();
-			keyFramesDesc->keyframes[i] = gameObj->GetModelRenderer()->GetKeyFrameDesc();
+				if (!renderShadow)
+					gameObject->GetModelRenderer()->UpdateKeyframeDesc();
+				keyFramesDesc->keyframes[index - begin] = gameObject->GetModelRenderer()->GetKeyFrameDesc();
+			}
+
+			modelRenderer->GetShader()->PushInstancedKeyFrameData(*keyFramesDesc);
+			modelRenderer->RenderInstancing(buffer);
 		}
-
-		auto modelRenderer = gameObjects[0]->GetModelRenderer();
-
-		modelRenderer->SetPass(renderShadow ? 2 : 0);
-		modelRenderer->GetShader()->PushInstancedKeyFrameData(*(keyFramesDesc.get()));
-
-		std::shared_ptr<InstancingBuffer>& buffer = buffers[instanceID];
-		modelRenderer->RenderInstancing(buffer);
 	}
 }
 
@@ -116,28 +143,41 @@ void InstancingManager::RenderAnimRenderer(std::vector<std::shared_ptr<GameObjec
 
 	for (auto& pair : cache)
 	{
-		std::shared_ptr<InstancedTweenDesc> tweenDesc = std::make_shared<InstancedTweenDesc>();
-
-		const std::vector<std::shared_ptr<GameObject>>& gameObjects = pair.second;
+		const std::vector<std::shared_ptr<GameObject>>& groupedObjects = pair.second;
 		const InstanceID instanceID = pair.first;
+		auto animator = groupedObjects.front()->GetModelAnimator();
+		++workingStats.instanceGroups;
+		workingStats.animatedInstances += static_cast<std::uint32_t>(groupedObjects.size());
+		const std::uint32_t meshCount = animator->GetModel()
+			? animator->GetModel()->GetMeshCount() : 0u;
+		const std::uint32_t chunks = static_cast<std::uint32_t>(
+			(groupedObjects.size() + MAX_MODEL_INSTANCE - 1u) / MAX_MODEL_INSTANCE);
+		workingStats.drawBatches += meshCount * chunks;
 
-		for (int i = 0; i < gameObjects.size(); ++i)
+		for (size_t begin = 0; begin < groupedObjects.size(); begin += MAX_MODEL_INSTANCE)
 		{
-			const std::shared_ptr<GameObject>& gameObj = gameObjects[i];
+			auto tweenDesc = std::make_shared<InstancedTweenDesc>();
+			const size_t end = (std::min)(begin + static_cast<size_t>(MAX_MODEL_INSTANCE), groupedObjects.size());
 
-			InstancingData data;
-			data.world = gameObj->GetTransform()->GetWorldMatrix();
+			if (buffers.find(instanceID) == buffers.end())
+				buffers[instanceID] = std::make_shared<InstancingBuffer>();
+			std::shared_ptr<InstancingBuffer>& buffer = buffers[instanceID];
+			buffer->ClearData();
 
-			AddData(instanceID, data);
+			for (size_t index = begin; index < end; ++index)
+			{
+				const auto& gameObject = groupedObjects[index];
+				InstancingData data{gameObject->GetTransform()->GetWorldMatrix()};
+				buffer->AddData(data);
 
-			gameObj->GetModelAnimator()->UpdateTweenData();
-			tweenDesc->tweens[i] = gameObj->GetModelAnimator()->GetTweenDesc();
+				if (!renderShadow)
+					gameObject->GetModelAnimator()->UpdateTweenData();
+				tweenDesc->tweens[index - begin] = gameObject->GetModelAnimator()->GetTweenDesc();
+			}
+
+			animator->GetShader()->PushInstancedTweenData(*tweenDesc);
+			animator->RenderInstancing(buffer);
 		}
-
-		gameObjects[0]->GetModelAnimator()->GetShader()->PushInstancedTweenData(*(tweenDesc.get()));
-
-		std::shared_ptr<InstancingBuffer>& buffer = buffers[instanceID];
-		gameObjects[0]->GetModelAnimator()->RenderInstancing(buffer);
 	}
 }
 

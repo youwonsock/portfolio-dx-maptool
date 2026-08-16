@@ -9,8 +9,8 @@ void HeightMapDemo::Init()
 {
 	shader = std::make_shared<Shader>(L"06. Terrain.fx");
 
-	texture = ResourceManager::GetInstance().Load<Texture>(L"Chim",L"../../Res/IMG/Chim.jpg");
-	heightMap = ResourceManager::GetInstance().Load<Texture>(L"HeightMap", L"../../Res/IMG/Terrain/height.png");
+	texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"IMG/Chim.jpg");
+	heightMap = ResourceManager::GetInstance().Load<Texture>(L"HeightMap", L"IMG/Terrain/height.png");
 	
 	Vector2 size = heightMap->GetSize();
 	auto info = heightMap->GetInfo();

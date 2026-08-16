@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup><Filter Include="Source Files"><UniqueIdentifier>{FCB1A01A-2D3D-4F05-888C-52391D44A432}</UniqueIdentifier></Filter><Filter Include="Header Files"><UniqueIdentifier>{D8D41D0B-F64E-4D94-B085-049A2E04EBA1}</UniqueIdentifier></Filter></ItemGroup>
+  <ItemGroup><ClCompile Include="AssetLocator.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="BinaryIO.cpp"><Filter>Source Files</Filter></ClCompile><ClCompile Include="MapDocument.cpp"><Filter>Source Files</Filter></ClCompile></ItemGroup>
+  <ItemGroup><ClInclude Include="AssetLocator.h"><Filter>Header Files</Filter></ClInclude><ClInclude Include="BinaryIO.h"><Filter>Header Files</Filter></ClInclude><ClInclude Include="FixedStep.h"><Filter>Header Files</Filter></ClInclude><ClInclude Include="MapDocument.h"><Filter>Header Files</Filter></ClInclude></ItemGroup>
+</Project>

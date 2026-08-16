@@ -11,4 +11,5 @@ private:
 	std::unordered_map<std::wstring, ShaderDesc> shaders;
 public:
 	ShaderDesc GetEffect(std::wstring fileName);
+	void Clear() { shaders.clear(); }
 };

@@ -3,9 +3,13 @@
 
 *.lib
 *.dll
-[Rr]es/[Aa]ssets/
-[Rr]es/[Tt]extures/
 [Oo]utput/
+[Aa]ssets/[Ee]xport/
+*.blend1
+vcpkg_installed/
+Tests/Generated/
+Res/.assetpipeline/
+/imgui.ini
 
 ### VisualStudioCode ###
 .vscode/*

@@ -27,6 +27,7 @@ private:
 	DWORD GetIndexCount(DWORD data, DWORD cellNum);
 public:
 	void SetLod(DWORD width, DWORD numDepth);
+	void Prepare(const std::vector<std::shared_ptr<SectionNode>>& nodes);
 	std::shared_ptr<IndexBuffer>& GetLodIndexBuffer(std::shared_ptr<SectionNode>& pNode);
 
 	void Release();

@@ -2,6 +2,21 @@
 
 #include "Types.h"
 
+class Camera;
+
+enum class RenderPass
+{
+	Shadow,
+	Main,
+	UI,
+};
+
+struct RenderContext
+{
+	RenderPass pass = RenderPass::Main;
+	Camera* cullingCamera = nullptr;
+};
+
 struct CameraData
 {
 	Matrix viewMatrix = Matrix::Identity;
@@ -129,4 +144,4 @@ struct InstancedKeyFrameDesc
 struct ShadowDesc
 {
 	Matrix shadowViewProjection = Matrix::Identity;
-}; 
+};

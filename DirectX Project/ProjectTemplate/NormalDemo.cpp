@@ -9,7 +9,7 @@ void NormalDemo::Init()
 {
 	shader = std::make_shared<Shader>(L"07. Normal.fx");
 
-	texture = ResourceManager::GetInstance().Load<Texture>(L"Chim",L"../../Res/IMG/Chim.jpg");
+	texture = ResourceManager::GetInstance().Load<Texture>(L"Chim", L"IMG/Chim.jpg");
 
 	geometry = std::make_shared<Geometry<VertexTextureNormalData>>();
 	//GeometryHelper::CreateCube(geometry);

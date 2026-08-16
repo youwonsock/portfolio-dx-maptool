@@ -1,14 +1,25 @@
 #pragma once
 
+#include "PortfolioShowcase.h"
+
+class Terrain;
+
 class MapTool : public IExecute
 {
 private:
 	std::shared_ptr<GameObject> map;
 
 	std::shared_ptr<GameObject> cameraObject;
+	std::shared_ptr<Terrain> terrain;
+	std::wstring initialMapPath;
+	PortfolioShowcaseMode showcaseMode = PortfolioShowcaseMode::None;
 
 public:
-	// IExecuteÀ»(¸¦) ÅëÇØ »ó¼ÓµÊ
+	explicit MapTool(std::wstring initialMapPath = L"",
+		PortfolioShowcaseMode mode = PortfolioShowcaseMode::None)
+		: initialMapPath(std::move(initialMapPath)), showcaseMode(mode) {}
+	bool IsHealthy() const override;
+	// IExecuteì„(ë¥¼) í†µí•´ ìƒì†ë¨
 	void Init() override;
 	void FixedUpdate() override;
 	void Update() override;

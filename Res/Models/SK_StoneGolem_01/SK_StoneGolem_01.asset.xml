@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModelAsset id="SK_StoneGolem_01" version="1">
+  <Mesh path="SK_StoneGolem_01.mesh"/>
+  <Materials path="SK_StoneGolem_01.materials.xml"/>
+  <Animations>
+    <Clip name="Idle" path="SK_StoneGolem_01_Idle.anim"/>
+    <Clip name="Walk" path="SK_StoneGolem_01_Walk.anim"/>
+    <Clip name="Attack" path="SK_StoneGolem_01_Attack.anim"/>
+  </Animations>
+  <LegacyAliases>
+  </LegacyAliases>
+</ModelAsset>
