@@ -28,9 +28,6 @@
     <Filter Include="소스 파일\MapToolClasses\Tree">
       <UniqueIdentifier>{de074d3c-7b4c-4887-8961-834a9ee7739f}</UniqueIdentifier>
     </Filter>
-    <Filter Include="소스 파일\MapToolClasses\Debug">
-      <UniqueIdentifier>{0ca65b1c-8b1e-43f1-b02f-e25523395773}</UniqueIdentifier>
-    </Filter>
     <Filter Include="소스 파일\MapToolClasses\Map">
       <UniqueIdentifier>{64dc3f79-572d-474c-a3e3-402a088385f0}</UniqueIdentifier>
     </Filter>
@@ -54,20 +51,20 @@
     <ClInclude Include="WinMain.h">
       <Filter>소스 파일\Main</Filter>
     </ClInclude>
+    <ClInclude Include="DebugDrawer.h">
+      <Filter>소스 파일\Renderer</Filter>
+    </ClInclude>
+    <ClInclude Include="PortfolioDiagnostics.h">
+      <Filter>소스 파일\Renderer</Filter>
+    </ClInclude>
     <ClInclude Include="MapTool.h">
       <Filter>소스 파일\Main</Filter>
     </ClInclude>
-	<ClInclude Include="PortfolioShowcase.h">
-	  <Filter>소스 파일\Main</Filter>
-	</ClInclude>
     <ClInclude Include="SpaceDivideTree.h">
       <Filter>소스 파일\MapToolClasses\Tree</Filter>
     </ClInclude>
     <ClInclude Include="SectionNode.h">
       <Filter>소스 파일\MapToolClasses\Tree</Filter>
-    </ClInclude>
-    <ClInclude Include="DebugDrawer.h">
-      <Filter>소스 파일\MapToolClasses\Debug</Filter>
     </ClInclude>
     <ClInclude Include="SkyBox.h">
       <Filter>소스 파일\MapToolClasses\Map</Filter>
@@ -98,6 +95,9 @@
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
+    <ClCompile Include="DebugDrawer.cpp">
+      <Filter>소스 파일\Renderer</Filter>
+    </ClCompile>
     <ClCompile Include="pch.cpp">
       <Filter>헤더 파일</Filter>
     </ClCompile>
@@ -109,9 +109,6 @@
     </ClCompile>
     <ClCompile Include="SpaceDivideTree.cpp">
       <Filter>소스 파일\MapToolClasses\Tree</Filter>
-    </ClCompile>
-    <ClCompile Include="DebugDrawer.cpp">
-      <Filter>소스 파일\MapToolClasses\Debug</Filter>
     </ClCompile>
     <ClCompile Include="SkyBox.cpp">
       <Filter>소스 파일\MapToolClasses\Map</Filter>
@@ -145,6 +142,9 @@
     </ClCompile>
   </ItemGroup>
   <ItemGroup>
+    <FxCompile Include="..\..\Res\Shader\MapToolShader\DebugShader.fx">
+      <Filter>소스 파일\Shader</Filter>
+    </FxCompile>
     <FxCompile Include="..\..\Res\Shader\MapToolShader\MapToolShader.fx">
       <Filter>소스 파일\Shader</Filter>
     </FxCompile>
@@ -152,9 +152,6 @@
       <Filter>소스 파일\Shader</Filter>
     </FxCompile>
     <FxCompile Include="..\..\Res\Shader\MapToolShader\SkyBox.fx">
-      <Filter>소스 파일\Shader</Filter>
-    </FxCompile>
-    <FxCompile Include="..\..\Res\Shader\MapToolShader\DebugShader.fx">
       <Filter>소스 파일\Shader</Filter>
     </FxCompile>
     <FxCompile Include="..\..\Res\Shader\MapToolShader\MapToolGlobalShader.fx">

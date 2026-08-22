@@ -16,8 +16,6 @@ private:
 
 	Viewport viewport;
 	bool vSync = false;
-	bool useWarp = false;
-	std::wstring capturePath;
 
 	Color clearColor = { 0.5f, 0.5f, 0.5f, 1.0f };
 private:
@@ -28,10 +26,9 @@ private:
 	void CreateDepthStencilView();
 
 public:
-	void Init(bool enableVSync = false, bool enableWarp = false);
+	void Init(bool enableVSync = false);
 	void PreRender();
 	bool PostRender();
-	void SetCapturePath(std::wstring path) { capturePath = std::move(path); }
 	bool Release();
 	bool HasDebugErrors() const;
 };

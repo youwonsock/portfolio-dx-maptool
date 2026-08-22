@@ -74,6 +74,13 @@ void Material::Update()
 	if (normalMap != nullptr)
 		normalEffectBuffer->SetResource(normalMap->GetShaderResourceView().Get());
 
+	// MapTool's object shader uses a flat tangent-space normal when an imported
+	// FBX material has no normal texture (for example the bundled Manny asset).
+	// Other shaders simply do not expose this optional variable.
+	const auto hasNormalMap = shader->GetVariable("HasNormalMap");
+	if (hasNormalMap && hasNormalMap->IsValid())
+		hasNormalMap->AsScalar()->SetBool(normalMap != nullptr);
+
 	if (specularMap != nullptr)
 		specularEffectBuffer->SetResource(specularMap->GetShaderResourceView().Get());
 }

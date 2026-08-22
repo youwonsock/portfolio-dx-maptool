@@ -1,7 +1,5 @@
 #pragma once
 
-#include "PortfolioShowcase.h"
-
 class SpaceDivideTree;
 class ObjectManager;
 
@@ -32,7 +30,6 @@ private:
 
 	// Shadow map
 	DepthMapShadow depthMapShadow;
-	PortfolioShowcaseMode showcaseMode = PortfolioShowcaseMode::None;
 	bool normalMappingEnabled = true;
 	bool environmentMappingEnabled = true;
 	bool shadowEnabled = true;
@@ -45,7 +42,6 @@ public:
 	void BeginShadow(const Cube& terrainBounds);
 	void EndShadow();
 	Camera* GetShadowCamera();
-	void SetShowcaseMode(PortfolioShowcaseMode mode) { showcaseMode = mode; }
 	UINT GetShadowResolution() const;
 	ID3D11ShaderResourceView* GetShadowMapSrv() const;
 	void SetNormalMappingEnabled(bool enabled);

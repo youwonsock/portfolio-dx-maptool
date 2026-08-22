@@ -55,20 +55,10 @@ void MapRenderer::Render()
 {
 	if (!environmentMappingEnabled || !mappingMesh || !skyboxShader || !cubemapTexture)
 		return;
-	if (showcaseMode != PortfolioShowcaseMode::None &&
-		showcaseMode != PortfolioShowcaseMode::NormalEnvironment)
-		return;
 
-	// A compact reflective/refractive marker keeps the original environment
-	// mapping path live in the main pass and makes it part of smoke coverage.
-	const bool materialShowcase = showcaseMode == PortfolioShowcaseMode::NormalEnvironment;
-	const Vector3 scale = materialShowcase ? Vector3(3.5f) : Vector3(4.0f);
-	const Vector3 position = materialShowcase
-		? Vector3(15.0f, 18.0f, -8.0f) : Vector3(28.0f, 14.0f, -18.0f);
-	const Matrix rotation = materialShowcase
-		? Matrix::CreateRotationY(0.55f) * Matrix::CreateRotationX(-0.20f)
-		: Matrix::Identity;
-	transformDesc.World = Matrix::CreateScale(scale) * rotation * Matrix::CreateTranslation(position);
+	// Reflective/refractive marker for the editor's environment-mapping preview.
+	transformDesc.World = Matrix::CreateScale(Vector3(4.0f)) *
+		Matrix::CreateTranslation(Vector3(28.0f, 14.0f, -18.0f));
 	skyboxShader->PushTransformData(transformDesc);
 
 	UINT stride = mappingMesh->GetVertexBuffer()->GetStride();

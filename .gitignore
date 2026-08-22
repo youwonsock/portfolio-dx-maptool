@@ -3,13 +3,22 @@
 
 *.lib
 *.dll
+# Versioned offline dependency artifacts. PDBs remain ignored by the rules below.
+!ThirdParty/
+!ThirdParty/**/*.lib
+!ThirdParty/**/*.dll
+!ThirdParty/**/*.exe
 [Oo]utput/
-[Aa]ssets/[Ee]xport/
-*.blend1
 vcpkg_installed/
-Tests/Generated/
 Res/.assetpipeline/
+Res/Models/*
+!Res/Models/SK_StoneGolem_01/
+!Res/Models/SK_StoneGolem_01/*.asset.xml
+!Res/Models/SK_StoneGolem_01/*.materials.xml
+!Res/Models/SK_StoneGolem_01/*.mesh
+!Res/Models/SK_StoneGolem_01/*.anim
 /imgui.ini
+**/.idea/
 
 ### VisualStudioCode ###
 .vscode/*

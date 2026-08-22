@@ -2,170 +2,113 @@
 #include "DebugDrawer.h"
 
 DebugDrawer::DebugDrawer()
+	: shader(std::make_shared<Shader>(L"MapToolShader/DebugShader.fx"))
 {
-	shader = std::make_shared<Shader>(L"MapToolShader/DebugShader.fx");
 }
 
-DebugDrawer::~DebugDrawer()
+DebugDrawer::~DebugDrawer() = default;
+
+void DebugDrawer::AppendGeometry(const std::vector<PNCTVertex>& vertices,
+	const std::vector<UINT>& indices, D3D11_PRIMITIVE_TOPOLOGY topology)
 {
+	auto vertexBuffer = std::make_shared<VertexBuffer>();
+	vertexBuffer->CreateVertexBuffer(vertices);
+	vertexBufferList.push_back(std::move(vertexBuffer));
+
+	auto indexBuffer = std::make_shared<IndexBuffer>();
+	indexBuffer->CreateIndexBuffer(indices);
+	indexBufferList.push_back(std::move(indexBuffer));
+	topologyList.push_back(topology);
 }
 
 void DebugDrawer::DrawLine(Vector3 start, Vector3 end, Color color)
 {
-	std::vector<PNCTVertex> vertices;
-	vertices.resize(2);
-
-	vertices[0].position = start;
-	vertices[0].color = color;
-	vertices[1].position = end;
-	vertices[1].color = color;
-
-	std::shared_ptr<VertexBuffer> vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(vertices);
-	vertexBufferList.push_back(vertexBuffer);
-
-	std::vector<UINT> indices;
-	indices.resize(2);
-	indices[0] = 0;
-	indices[1] = 1;
-	std::shared_ptr<IndexBuffer> indexBuffer = std::make_shared<IndexBuffer>();
-	indexBuffer->CreateIndexBuffer(indices);
-	indexBufferList.push_back(indexBuffer);
+	const std::vector<PNCTVertex> vertices{
+		PNCTVertex(start, Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(end, Vector2::Zero, color, Vector3::Zero)};
+	AppendGeometry(vertices, {0u, 1u}, D3D11_PRIMITIVE_TOPOLOGY_LINELIST);
 }
 
 void DebugDrawer::DrawBox(Cube box, Color color)
 {
-	std::vector<PNCTVertex> vtx(24);
+	const auto& points = box.points;
+	const std::vector<PNCTVertex> vertices{
+		PNCTVertex(points[0], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[1], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[3], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[2], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[4], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[5], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[7], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[6], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[4], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[5], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[1], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[0], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[2], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[3], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[7], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[6], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[4], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[0], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[2], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[6], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[1], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[5], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[7], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[3], Vector2::Zero, color, Vector3::Zero)};
 
-	float w2 = 0.5f;
-	float h2 = 0.5f;
-	float d2 = 0.5f;
-
-	//  0   1   4   5
-	//
-	//  2   3   6   7
-	Vector3 c0, c1, c2, c3, c4, c5, c6, c7;
-	Vector3 size = box.size;
-
-	c0 = box.points[0];
-	c1 = box.points[1]; 
-	c2 = box.points[2]; 
-	c3 = box.points[3]; 
-	c4 = box.points[4]; 
-	c5 = box.points[5]; 
-	c6 = box.points[6]; 
-	c7 = box.points[7]; 
-
-	// ¾Õ¸é
-	vtx[0] = PNCTVertex(c0, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[1] = PNCTVertex(c1, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[2] = PNCTVertex(c3, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[3] = PNCTVertex(c2, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	// µÞ¸é
-	vtx[4] = PNCTVertex(c4, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[5] = PNCTVertex(c5, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[6] = PNCTVertex(c7, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[7] = PNCTVertex(c6, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	// À­¸é
-	vtx[8]  = PNCTVertex(c4, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[9]  = PNCTVertex(c5, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[10] = PNCTVertex(c1, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[11] = PNCTVertex(c0, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	// ¾Æ·§¸é
-	vtx[12] = PNCTVertex(c2, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[13] = PNCTVertex(c3, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[14] = PNCTVertex(c7, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[15] = PNCTVertex(c6, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	// ¿ÞÂÊ¸é
-	vtx[16] = PNCTVertex(c4, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[17] = PNCTVertex(c0, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[18] = PNCTVertex(c2, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[19] = PNCTVertex(c6, Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	// ¿À¸¥ÂÊ¸é
-	vtx[20] = PNCTVertex(c1, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[21] = PNCTVertex(c5, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[22] = PNCTVertex(c7, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[23] = PNCTVertex(c3, Vector2( 0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-
-	std::shared_ptr<VertexBuffer> vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(vtx);
-	vertexBufferList.push_back(vertexBuffer);
-
-
-
-	std::vector<UINT> idx(36);
-	// ¾Õ¸é
-	idx[0] = 0; idx[1] = 1; idx[2] = 2;
-	idx[3] = 0; idx[4] = 2; idx[5] = 3;
-	// µÞ¸é
-	idx[6] = 4; idx[7] = 5; idx[8] = 6;
-	idx[9] = 4; idx[10] = 6; idx[11] = 7;
-	// À­¸é
-	idx[12] = 8; idx[13] = 9; idx[14] = 10;
-	idx[15] = 8; idx[16] = 10; idx[17] = 11;
-	// ¾Æ·§¸é
-	idx[18] = 12; idx[19] = 13; idx[20] = 14;
-	idx[21] = 12; idx[22] = 14; idx[23] = 15;
-	// ¿ÞÂÊ¸é
-	idx[24] = 16; idx[25] = 17; idx[26] = 18;
-	idx[27] = 16; idx[28] = 18; idx[29] = 19;
-	// ¿À¸¥ÂÊ
-	idx[30] = 20; idx[31] = 21; idx[32] = 22;
-	idx[33] = 20; idx[34] = 22; idx[35] = 23;
-
-	std::shared_ptr<IndexBuffer> indexBuffer = std::make_shared<IndexBuffer>();
-	indexBuffer->CreateIndexBuffer(idx);
-	indexBufferList.push_back(indexBuffer);
+	const std::vector<UINT> indices{
+		0u, 1u, 2u, 0u, 2u, 3u,
+		4u, 5u, 6u, 4u, 6u, 7u,
+		8u, 9u, 10u, 8u, 10u, 11u,
+		12u, 13u, 14u, 12u, 14u, 15u,
+		16u, 17u, 18u, 16u, 18u, 19u,
+		20u, 21u, 22u, 20u, 22u, 23u};
+	AppendGeometry(vertices, indices, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 
-void DebugDrawer::DrawRect(std::vector<Vector3>& points, Color color)
+void DebugDrawer::DrawRect(const std::vector<Vector3>& points, Color color)
 {
-	std::vector<PNCTVertex> vtx(4);
+	if (points.size() < 4u)
+		return;
 
-	vtx[0] = PNCTVertex(points[0], Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[1] = PNCTVertex(points[1], Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[2] = PNCTVertex(points[2], Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-	vtx[3] = PNCTVertex(points[3], Vector2(0.0f, 0.0f), color, Vector3(0.0f, 0.0f, 0.0f));
-
-	std::shared_ptr<VertexBuffer> vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(vtx);
-	vertexBufferList.push_back(vertexBuffer);
-
-	std::vector<UINT> idx(6);
-	idx[0] = 0; idx[1] = 1; idx[2] = 2;
-	idx[3] = 2; idx[4] = 1; idx[5] = 3;
-
-	std::shared_ptr<IndexBuffer> indexBuffer = std::make_shared<IndexBuffer>();
-	indexBuffer->CreateIndexBuffer(idx);
-	indexBufferList.push_back(indexBuffer);
+	const std::vector<PNCTVertex> vertices{
+		PNCTVertex(points[0], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[1], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[2], Vector2::Zero, color, Vector3::Zero),
+		PNCTVertex(points[3], Vector2::Zero, color, Vector3::Zero)};
+	AppendGeometry(vertices, {0u, 1u, 2u, 2u, 1u, 3u},
+		D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 }
 
 void DebugDrawer::Update()
 {
 	if (InputManager::GetInstance().GetKeyState(DIK_I) == KeyState::PUSH)
-	{
-		vertexBufferList.clear();
-		indexBufferList.clear();
-	}
+		Clear();
 }
 
 void DebugDrawer::Render()
 {
+	if (!shader || vertexBufferList.empty())
+		return;
+
 	Matrix world = Matrix::Identity;
-	shader->GetMatrix("WorldD")->SetMatrix((float*)&world);
-	shader->GetMatrix("ViewD")->SetMatrix((float*)&CameraManager::GetInstance().GetMainCamera()->viewMatrix);
-	shader->GetMatrix("ProjectionD")->SetMatrix((float*)&CameraManager::GetInstance().GetMainCamera()->projectionMatrix);
+	shader->GetMatrix("WorldD")->SetMatrix(reinterpret_cast<float*>(&world));
+	shader->GetMatrix("ViewD")->SetMatrix(
+		reinterpret_cast<float*>(&CameraManager::GetInstance().GetMainCamera()->viewMatrix));
+	shader->GetMatrix("ProjectionD")->SetMatrix(
+		reinterpret_cast<float*>(&CameraManager::GetInstance().GetMainCamera()->projectionMatrix));
 
-	for (int i = 0; i < vertexBufferList.size(); i++)
+	for (std::size_t index = 0; index < vertexBufferList.size(); ++index)
 	{
-		UINT stride = vertexBufferList[i]->GetStride();
-		UINT offset = vertexBufferList[i]->GetOffset();
-
-		Global::g_immediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-
-		Global::g_immediateContext->IASetVertexBuffers(0, 1, vertexBufferList[i]->GetVertexBuffer().GetAddressOf(), &stride, &offset);
-		Global::g_immediateContext->IASetIndexBuffer(indexBufferList[i]->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
-
-		shader->DrawIndexed(0, 0, indexBufferList[i]->GetIndexCount());
+		UINT stride = vertexBufferList[index]->GetStride();
+		UINT offset = vertexBufferList[index]->GetOffset();
+		Global::g_immediateContext->IASetPrimitiveTopology(topologyList[index]);
+		Global::g_immediateContext->IASetVertexBuffers(0, 1,
+			vertexBufferList[index]->GetVertexBuffer().GetAddressOf(), &stride, &offset);
+		Global::g_immediateContext->IASetIndexBuffer(
+			indexBufferList[index]->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
+		shader->DrawIndexed(0, 0, indexBufferList[index]->GetIndexCount());
 	}
 }

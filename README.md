@@ -21,6 +21,28 @@
 
 * 2023-12 - 2024-02
 
+## Offline build and run
+
+This repository is self-contained after a normal Git LFS clone. Install Git LFS before cloning and make sure the LFS objects are present; GitHub's source ZIP download is not supported. Once cloning is complete, the network may be disconnected.
+
+Required machine prerequisites are Visual Studio 2022's Desktop development with C++ workload, MSVC `14.44.35207`, and a Windows 10/11 SDK. Assimp, DirectXTex, Effects11, and all transitive native dependencies are committed in [`ThirdParty`](ThirdParty/README.md); the build performs no package restore or download.
+
+Open [`DirectX Project/DirectX Project.sln`](DirectX%20Project/DirectX%20Project.sln), select `Debug|x64` or `Release|x64`, set `MapTool` as the startup project, and build. From a Visual Studio Developer PowerShell, the equivalent command is:
+
+```powershell
+msbuild ".\DirectX Project\DirectX Project.sln" /m /p:Configuration=Debug /p:Platform=x64
+```
+
+The executable is written to `output/MapTool/<Configuration>/MapTool.exe`; the required bundled DLLs are copied beside it automatically. `vcpkg_installed` is only an ignored cache from older checkouts and is not used.
+
+## MapTool diagnostics
+
+MapTool keeps the portfolio-oriented runtime diagnostics as normal editor functionality. Open `View > Portfolio evidence inspector` to inspect QuadTree partitioning, frustum culling, height editing, texture splatting, LOD, animation, instancing, normal mapping, environment mapping, depth shadows, and DXMP save/load state. `Camera preset` positions the editor camera for the selected view.
+
+The `P` key adds the current frustum, visible terrain node bounds, and object bounds to the manual debug renderer. The `I` key clears that manual overlay. Inspector overlays and manual debug geometry are maintained separately.
+
+The bundled Manny FBX runtime asset uses a fallback material because the source FBX has no texture files. The Normal Mapping diagnostic reports that state when no normal map is bound; the renderer path remains available for imported FBX materials that provide one.
+
 ## Portfolio
 
 ### QuadTree 공간분할 Frustum Culling
@@ -101,6 +123,12 @@
     }
 
   ```
+
+## FBX asset workflow
+
+모델 원본은 `Assets/Source`의 FBX만 사용합니다. MapTool의 Object UI에서 `Import FBX File`을 누르면 내장된 Assimp 기반 `AssetPipeline`이 선택한 FBX를 엔진 런타임 포맷으로 변환하고 `Res/Models`와 자산 레지스트리를 갱신합니다.
+
+파일 대화상자는 `DX_SOURCE_ROOT` 환경 변수를 우선 사용하고, 설정되지 않으면 `Assets/Source`를 자동으로 탐색합니다. 텍스처가 없는 FBX는 fallback 재질로 표시됩니다. 기본 Manny 모델과 7개 애니메이션은 스크립트 없이 실행할 수 있도록 변환된 런타임 자산도 저장소에 포함합니다.
   </div>
   </details>
   
@@ -224,7 +252,7 @@ Texture에 최종 애니메이션 행렬을 저장 후 Shader에서 input데이�
     	devideTreeDepth = mapDataDesc.devideTreeDepth;
     	cellDistance = mapDataDesc.cellDistance;
     
-    	baseTexturePath = L"../../Res/MapData/grass.jpg";
+        baseTexturePath = L"../../Res/Textures/Fallback/TEX_Checkerboard.dds";
     	splattingDataPath = L"../../Res/MapData/splattingData" + std::to_wstring(rowNum) + L".splattingData";
     	heightMapFilePath = L"../../Res/MapData/heightMapTexture" + std::to_wstring(rowNum) + L".png";
     	sceneFilePath = L"../../Res/MapData/sceneFile" + std::to_wstring(rowNum) + L".sceneData";

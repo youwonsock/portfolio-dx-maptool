@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <DXAssimpImportLibrary Condition="'$(Configuration)' == 'Debug'">assimp-vc143-mtd.lib</DXAssimpImportLibrary>
+    <DXAssimpImportLibrary Condition="'$(Configuration)' == 'Release'">assimp-vc143-mt.lib</DXAssimpImportLibrary>
+  </PropertyGroup>
+
+  <ItemDefinitionGroup Condition="'$(DXUsesAssimpRuntime)' == 'true'">
+    <Link>
+      <AdditionalDependencies>$(DXAssimpImportLibrary);%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <ItemDefinitionGroup Condition="'$(DXUsesDirectXTexRuntime)' == 'true'">
+    <Link>
+      <AdditionalDependencies>DirectXTex.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+
+  <Target Name="ValidateBundledThirdParty" BeforeTargets="Link"
+          Condition="'$(Platform)' == 'x64' and ('$(DXUsesAssimpRuntime)' == 'true' or '$(DXUsesDirectXTexRuntime)' == 'true')">
+    <Error Condition="'$(Configuration)' != 'Debug' and '$(Configuration)' != 'Release'"
+           Text="ThirdParty supports only Debug and Release x64 configurations." />
+    <Error Condition="'$(DXUsesAssimpRuntime)' == 'true' and !Exists('$(DXThirdPartyLibDirectory)$(DXAssimpImportLibrary)')"
+           Text="Bundled Assimp import library is missing: $(DXThirdPartyLibDirectory)$(DXAssimpImportLibrary)" />
+    <Error Condition="'$(DXUsesDirectXTexRuntime)' == 'true' and !Exists('$(DXThirdPartyLibDirectory)DirectXTex.lib')"
+           Text="Bundled DirectXTex import library is missing: $(DXThirdPartyLibDirectory)DirectXTex.lib" />
+  </Target>
+
+  <ItemGroup Condition="'$(DXUsesAssimpRuntime)' == 'true' and '$(Configuration)' == 'Debug'">
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)assimp-vc143-mtd.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)poly2tri.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)minizipd.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)zd.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)kubazip.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)pugixml.dll" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DXUsesAssimpRuntime)' == 'true' and '$(Configuration)' == 'Release'">
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)assimp-vc143-mt.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)poly2tri.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)minizip.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)z.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)kubazip.dll" />
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)pugixml.dll" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(DXUsesDirectXTexRuntime)' == 'true'">
+    <DXBundledRuntime Include="$(DXThirdPartyRuntimeDirectory)DirectXTex.dll" />
+  </ItemGroup>
+
+  <Target Name="CopyBundledThirdPartyRuntime" AfterTargets="Link" Condition="'@(DXBundledRuntime)' != ''">
+    <Error Condition="!Exists('%(DXBundledRuntime.Identity)')"
+           Text="Bundled runtime DLL is missing: %(DXBundledRuntime.Identity)" />
+    <Copy SourceFiles="@(DXBundledRuntime)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

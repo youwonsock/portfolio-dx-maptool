@@ -510,7 +510,8 @@ aiQuaternion SampleQuaternion(const aiQuatKey* keys, unsigned int count, double 
 }
 
 bool ImportClip(const AnimationClipRequest& request, const ImportedModel& model,
-                RuntimeClip& output, std::string& error)
+                RuntimeClip& output, std::vector<std::string>& diagnostics,
+                std::string& error)
 {
     Assimp::Importer importer;
     const auto* scene = importer.ReadFile(PathUtf8(request.sourceFile), CommonImportFlags);
@@ -539,17 +540,31 @@ bool ImportClip(const AnimationClipRequest& request, const ImportedModel& model,
     for (const auto& bone : model.bones)
     {
         const auto* clipNode = FindNode(scene->mRootNode, bone.name);
-        if (!clipNode)
-        {
-            error = "animation hierarchy is missing mesh node: " + bone.name;
-            return false;
-        }
         aiVector3D bindScale;
         aiQuaternion bindRotation;
         aiVector3D bindTranslation;
-        clipNode->mTransformation.Decompose(bindScale, bindRotation, bindTranslation);
-
         const auto channelFound = channels.find(bone.name);
+        if (clipNode)
+        {
+            clipNode->mTransformation.Decompose(bindScale, bindRotation, bindTranslation);
+        }
+        else if (bone.sourceNode && channelFound == channels.end())
+        {
+            // Some FBX exporters add helper nodes to the skinned mesh scene
+            // (for example Hips_$AssimpFbx$_Translation) but omit them from
+            // animation-only files. Preserve their mesh bind-pose transform
+            // instead of rejecting an otherwise compatible clip.
+            bone.sourceNode->mTransformation.Decompose(bindScale, bindRotation, bindTranslation);
+            diagnostics.emplace_back("animation " + request.name +
+                                     " omits non-animated mesh helper node " + bone.name +
+                                     "; mesh bind pose was used");
+        }
+        else
+        {
+            error = "animation hierarchy is missing animated mesh node: " + bone.name;
+            return false;
+        }
+
         const aiNodeAnim* channel = channelFound == channels.end() ? nullptr : channelFound->second;
         auto& track = output.tracks.emplace_back();
         track.first = bone.name;
@@ -780,7 +795,7 @@ AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
     for (const auto& clipRequest : request.clips)
     {
         RuntimeClip clip;
-        if (!ImportClip(clipRequest, model, clip, failureMessage))
+        if (!ImportClip(clipRequest, model, clip, result.diagnostics, failureMessage))
             return cleanupFailure(AssetImportError::ValidationFailure, failureMessage);
         clips.push_back(std::move(clip));
     }

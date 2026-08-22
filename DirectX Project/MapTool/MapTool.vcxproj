@@ -16,6 +16,8 @@
     <ProjectGuid>{f27f59bf-7369-4251-a2cf-97821d2a4eea}</ProjectGuid>
     <RootNamespace>MapTool</RootNamespace>
     <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <DXUsesAssimpRuntime>true</DXUsesAssimpRuntime>
+    <DXUsesDirectXTexRuntime>true</DXUsesDirectXTexRuntime>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
@@ -90,15 +92,15 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="DebugDrawer.h" />
     <ClInclude Include="DepthMapShadow.h" />
+    <ClInclude Include="DebugDrawer.h" />
     <ClInclude Include="HeightMap.h" />
     <ClInclude Include="MapTool.h" />
     <ClInclude Include="ObjectManager.h" />
     <ClInclude Include="pch.h" />
     <ClInclude Include="Picking.h" />
-	<ClInclude Include="PortfolioShowcase.h" />
     <ClInclude Include="MapRenderer.h" />
+    <ClInclude Include="PortfolioDiagnostics.h" />
     <ClInclude Include="SectionNode.h" />
     <ClInclude Include="SkyBox.h" />
     <ClInclude Include="SpaceDivideTree.h" />
@@ -108,8 +110,8 @@
     <ClInclude Include="WinMain.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="DebugDrawer.cpp" />
     <ClCompile Include="DepthMapShadow.cpp" />
+    <ClCompile Include="DebugDrawer.cpp" />
     <ClCompile Include="HeightMap.cpp" />
     <ClCompile Include="MapTool.cpp" />
     <ClCompile Include="ObjectManager.cpp" />
@@ -139,10 +141,6 @@
     <FxCompile Include="..\..\Res\Shader\MapToolShader\DebugShader.fx">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Release|x64'">true</ExcludedFromBuild>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Effect</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.0</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Effect</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.0</ShaderModel>
     </FxCompile>
     <FxCompile Include="..\..\Res\Shader\MapToolShader\MapToolGlobalShader.fx">
       <ExcludedFromBuild Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">true</ExcludedFromBuild>

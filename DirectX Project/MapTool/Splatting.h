@@ -27,7 +27,7 @@ private:
 	int rowNum = 0;
 	int colNum = 0;
 	std::array<std::string, 4> textureAssetIds{
-		"TEX_Splat_Red", "TEX_Splat_Green", "TEX_Splat_Blue", "TEX_Splat_White"};
+		"TEX_Checkerboard", "TEX_Checkerboard", "TEX_Checkerboard", "TEX_Checkerboard"};
 	std::vector<BYTE> splatRgba;
 
 	float brushScale = 500.0f;

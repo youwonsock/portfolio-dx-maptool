@@ -262,7 +262,7 @@
     <ClInclude Include="Figure.h">
       <Filter>소스 파일\Collision</Filter>
     </ClInclude>
-    <ClInclude Include="TestCamera.h">
+    <ClInclude Include="EditorCamera.h">
       <Filter>소스 파일\Component\Camera</Filter>
     </ClInclude>
     <ClInclude Include="InstancingManager.h">
@@ -432,9 +432,6 @@
     <ClCompile Include="ModelRenderer.cpp">
       <Filter>소스 파일\Component\Rendering</Filter>
     </ClCompile>
-    <ClCompile Include="imgui_demo.cpp">
-      <Filter>소스 파일\ImGUI</Filter>
-    </ClCompile>
     <ClCompile Include="imgui_draw.cpp">
       <Filter>소스 파일\ImGUI</Filter>
     </ClCompile>
@@ -462,7 +459,7 @@
     <ClCompile Include="Figure.cpp">
       <Filter>소스 파일\Collision</Filter>
     </ClCompile>
-    <ClCompile Include="TestCamera.cpp">
+    <ClCompile Include="EditorCamera.cpp">
       <Filter>소스 파일\Component\Camera</Filter>
     </ClCompile>
     <ClCompile Include="InstancingManager.cpp">

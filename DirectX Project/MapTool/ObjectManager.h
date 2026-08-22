@@ -4,7 +4,6 @@
 
 class SectionNode;
 class Model;
-
 class DebugDrawer;
 
 class ObjectManager
@@ -34,6 +33,7 @@ private:
 public:
 	void SpawnObject(const Vector3& spawnPoint);
 	void ShowObjectPickingUI();
+	void ShowBoundingBox(const std::shared_ptr<DebugDrawer>& debugDraw);
 	
 	void ObjectPicking(Ray& ray);
 	void ShowObjectUI();
@@ -44,10 +44,6 @@ public:
 	bool ImportRecords(const std::vector<dx::MapObjectRecord>& records);
 
 	void Init(std::wstring sceneFilePath);
-
-
-	//show bounding box
-	void ShowBoundingBox(std::shared_ptr<DebugDrawer>& debugDraw);
 
 	ObjectManager();
 	~ObjectManager();

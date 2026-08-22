@@ -39,24 +39,7 @@ void AssetLocator::RegisterBuiltins()
 {
     Register({"ENV_FantasySky_01", "Textures/Environment/ENV_FantasySky_01.dds", {"grassenvmap1024"}});
     Register({"TEX_Checkerboard", "Textures/Fallback/TEX_Checkerboard.dds", {"checkerboard"}});
-    Register({"TEX_Terrain_Grass", "Textures/Terrain/grass.jpg", {"grass"}});
-    Register({"TEX_Splat_Red", "Textures/Terrain/Red.png", {}});
-    Register({"TEX_Splat_Green", "Textures/Terrain/Green.png", {}});
-    Register({"TEX_Splat_Blue", "Textures/Terrain/Blue.png", {}});
-    Register({"TEX_Splat_White", "Textures/Terrain/White.png", {}});
-    Register({"TEX_TEST_UVGrid_512", "Textures/Test/TEX_TEST_UVGrid_512.dds", {"test-uv-grid"}});
-    Register({"TEX_TEST_NonSquare_256x128", "Textures/Test/TEX_TEST_NonSquare_256x128.dds", {"test-nonsquare"}});
-    Register({"TEX_TEST_NormalRG_256x128", "Textures/Test/TEX_TEST_NormalRG_256x128.dds", {"test-normal"}});
-    Register({"TEX_TEST_SpecularRamp_256x128", "Textures/Test/TEX_TEST_SpecularRamp_256x128.dds", {"test-specular"}});
-    Register({"SM_WatchTower_01", "Models/SM_WatchTower_01/SM_WatchTower_01.asset.xml", {}});
-    Register({"SM_Pine_01", "Models/SM_Pine_01/SM_Pine_01.asset.xml", {}});
-    Register({"SM_Rock_01", "Models/SM_Rock_01/SM_Rock_01.asset.xml", {}});
-    Register({"SK_StoneGolem_01", "Models/SK_StoneGolem_01/SK_StoneGolem_01.asset.xml", {}});
-    Register({"TEST_StaticMaterials_01", "Models/TEST_StaticMaterials_01/TEST_StaticMaterials_01.asset.xml", {"TestStatic"}});
-    Register({"TEST_AnimRig4_01", "Models/TEST_AnimRig4_01/TEST_AnimRig4_01.asset.xml", {"TestRig4"}});
-    Register({"LEGACY_Tower", "Assets/Descriptors/LEGACY_Tower.asset.xml", {"Tower", "tower"}});
-    Register({"LEGACY_Cerberus", "Assets/Descriptors/LEGACY_Cerberus.asset.xml", {"Cerberus", "cerberus"}});
-    Register({"LEGACY_Ship", "Assets/Descriptors/LEGACY_Ship.asset.xml", {"Ship", "ship"}});
+    Register({"SK_StoneGolem_01", "Models/SK_StoneGolem_01/SK_StoneGolem_01.asset.xml", {"StoneGolem", "Golem", "Manny"}});
 }
 
 bool AssetLocator::Initialize(const std::filesystem::path& executablePath,

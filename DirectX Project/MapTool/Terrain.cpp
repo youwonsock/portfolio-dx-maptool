@@ -14,14 +14,15 @@
 #include "DXCore/AssetLocator.h"
 #include "Engine/Material.h"
 #include "Engine/Model.h"
-#include "Engine/ModelAnimation.h"
 #include "Engine/ModelRenderer.h"
 #include "Engine/Texture.h"
 
-#include <bit>
+#include <cmath>
 
 namespace
 {
+constexpr const char* CheckerboardAssetId = "TEX_Checkerboard";
+
 std::filesystem::path ResolveStoredPath(const std::string& value,
 	const std::filesystem::path& mapPath = {})
 {
@@ -56,8 +57,8 @@ void ReportMapStatus(const std::string& message)
 
 
 // todo : desc를 이용한 초기화를 load로 이전 예정
-Terrain::Terrain(std::wstring initialPath, PortfolioShowcaseMode mode)
-	: Base(ComponentType::Terrain), initialMapPath(std::move(initialPath)), showcaseMode(mode)
+Terrain::Terrain()
+	: Base(ComponentType::Terrain)
 {
 	// 생성자에서 초기화 할 것들
 	{
@@ -84,7 +85,7 @@ Terrain::~Terrain()
 
 void Terrain::Init()
 {
-	ready = LoadMapData(initialMapPath);
+	ready = LoadMapData(L"");
 }
 
 void Terrain::Update()
@@ -141,13 +142,7 @@ void Terrain::Update()
 
 	spaceDivideTree->Update();
 	mapRenderer->Update();
-	UpdateShowcaseDebug();
 	UpdateEvidenceDebug();
-
-	// normal test
-	//CalcPerVertexNormalsFastLookup();
-
-
 }
 
 bool save = false;
@@ -156,26 +151,10 @@ bool create = false;
 
 void Terrain::PostUpdate()
 {
-	if (showcaseMode != PortfolioShowcaseMode::None)
-	{
-		DrawShowcaseOverlay();
-		return;
-	}
-
 	if (ImGui::BeginMainMenuBar())
 	{
 		if (ImGui::BeginMenu("File"))
 		{
-			if (ImGui::MenuItem("Load high-quality cinematic demo"))
-			{
-				const auto demo = dx::AssetLocator::Instance().Root() /
-					L"MapData" / L"CinematicPortfolio.dxmap";
-				LoadMapData(demo.wstring());
-				save = false;
-				load = false;
-				create = false;
-			}
-			ImGui::Separator();
 			if (ImGui::MenuItem("Save"))
 			{
 				save = true;
@@ -345,6 +324,8 @@ void Terrain::PostUpdate()
 
 	if (showEvidenceInspector)
 		DrawEvidenceInspector();
+	else
+		ClearEvidenceDebug();
 }
 
 void Terrain::Render()
@@ -418,9 +399,9 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 			mapDataDesc.devideTreeDepth < 0 ? 0 : mapDataDesc.devideTreeDepth);
 		document.settings.cellDistance = mapDataDesc.cellDistance;
 		document.settings.importHeightScale = mapDataDesc.heightScale;
-		document.baseTextureAssetId = "TEX_Terrain_Grass";
+		document.baseTextureAssetId = CheckerboardAssetId;
 		document.splatTextureAssetIds = {
-			"TEX_Splat_Red", "TEX_Splat_Green", "TEX_Splat_Blue", "TEX_Splat_White"};
+			CheckerboardAssetId, CheckerboardAssetId, CheckerboardAssetId, CheckerboardAssetId};
 		const auto count = static_cast<size_t>(document.settings.width) * document.settings.height;
 		document.worldHeights.assign(count, 0.0f);
 		document.splatRgba.assign(count * 4u, 0u);
@@ -451,10 +432,15 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	cellDistance = document.settings.cellDistance;
 	heightScale = document.settings.importHeightScale;
 	baseTextureAssetId = document.baseTextureAssetId.empty()
-		? "TEX_Terrain_Grass" : document.baseTextureAssetId;
+		? CheckerboardAssetId : document.baseTextureAssetId;
 	currentMapPath = requestedPath.empty() ? std::filesystem::path{} : path;
 
 	baseTexturePath = ResolveStoredPath(baseTextureAssetId, path).wstring();
+	if (!std::filesystem::is_regular_file(baseTexturePath) && baseTextureAssetId != CheckerboardAssetId)
+	{
+		baseTextureAssetId = CheckerboardAssetId;
+		baseTexturePath = ResolveStoredPath(baseTextureAssetId, path).wstring();
+	}
 	heightMapFilePath.clear();
 	splattingDataPath.clear();
 	sceneFilePath.clear();
@@ -505,48 +491,19 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	spaceDivideTree->Init(shared_from_this());
 	if (!document.migratedFromV1 && !spaceDivideTree->ImportObjects(document.objects))
 		ReportMapStatus("One or more object assets could not be restored");
-	ConfigureCinematicAnimations();
-	ConfigureShowcaseAssets();
-	spaceDivideTree->SetMainShaderPass(showcaseMode == PortfolioShowcaseMode::Lod ? 1u : 0u);
 	CreateLeafNodeIndexList();
-	mapRenderer->SetShowcaseMode(showcaseMode);
 	mapRenderer->Init(ComputeTerrainBounds());
+	if (spaceDivideTree->evidenceDebugDraw)
+		spaceDivideTree->evidenceDebugDraw->Clear();
+	spaceDivideTree->SetMainShaderPass(0u);
+	evidencePickFound = false;
+	preparedEvidenceView = PortfolioEvidenceView::Count;
+	evidenceFrame = 0;
 	statusMessage = document.migratedFromV1
 		? "Loaded legacy v1 map (next save writes DXMP v2)" :
 		(requestedPath.empty() ? "Created a new map" : "Loaded DXMP v2: " + path.string());
 	ready = true;
-	RunShowcaseRoundTrip();
 	return true;
-}
-
-void Terrain::ConfigureCinematicAnimations()
-{
-	if (!spaceDivideTree || !spaceDivideTree->objectManager)
-		return;
-
-	std::uint32_t animatedIndex = 0;
-	for (const auto& object : spaceDivideTree->objectManager->objectList)
-	{
-		if (!object || !object->GetModelRenderer())
-			continue;
-		auto renderer = object->GetModelRenderer();
-		auto model = renderer->GetModel();
-		if (!model || model->GetName() != L"SK_StoneGolem_01" || model->GetAnimationCount() == 0)
-			continue;
-
-		auto& keyframe = renderer->GetKeyFrameDesc();
-		keyframe.animIdx = static_cast<int>(animatedIndex % model->GetAnimationCount());
-		const auto animation = model->GetAnimationByIndex(keyframe.animIdx);
-		if (animation && animation->frameCount > 0)
-		{
-			keyframe.currentFrame = (animatedIndex * 13u) % animation->frameCount;
-			keyframe.nextFrame = (keyframe.currentFrame + 1u) % animation->frameCount;
-			keyframe.ratio = 0.0f;
-			keyframe.sumTime = static_cast<float>(animatedIndex % 7u) * 0.003f;
-			keyframe.speed = 0.78f + static_cast<float>(animatedIndex % 5u) * 0.12f;
-		}
-		++animatedIndex;
-	}
 }
 
 void Terrain::SetEvidenceView(PortfolioEvidenceView view)
@@ -554,8 +511,8 @@ void Terrain::SetEvidenceView(PortfolioEvidenceView view)
 	evidenceView = view;
 	preparedEvidenceView = PortfolioEvidenceView::Count;
 	evidenceFrame = 0;
-	if (spaceDivideTree && spaceDivideTree->debugDraw)
-		spaceDivideTree->debugDraw->Clear();
+	if (spaceDivideTree && spaceDivideTree->evidenceDebugDraw)
+		spaceDivideTree->evidenceDebugDraw->Clear();
 	if (spaceDivideTree)
 		spaceDivideTree->SetMainShaderPass(view == PortfolioEvidenceView::Lod ? 1u : 0u);
 	if (view == PortfolioEvidenceView::HeightMap)
@@ -565,10 +522,18 @@ void Terrain::SetEvidenceView(PortfolioEvidenceView view)
 	UpdateEvidenceDebug(true);
 }
 
+void Terrain::ClearEvidenceDebug()
+{
+	if (spaceDivideTree && spaceDivideTree->evidenceDebugDraw)
+		spaceDivideTree->evidenceDebugDraw->Clear();
+	if (spaceDivideTree)
+		spaceDivideTree->SetMainShaderPass(0u);
+	preparedEvidenceView = PortfolioEvidenceView::Count;
+}
+
 void Terrain::UpdateEvidenceDebug(bool force)
 {
-	if (showcaseMode != PortfolioShowcaseMode::None || !showEvidenceInspector ||
-		!spaceDivideTree || !spaceDivideTree->debugDraw)
+	if (!showEvidenceInspector || !spaceDivideTree || !spaceDivideTree->evidenceDebugDraw)
 		return;
 
 	++evidenceFrame;
@@ -578,7 +543,7 @@ void Terrain::UpdateEvidenceDebug(bool force)
 		(!dynamicView || evidenceFrame % 8u != 0u))
 		return;
 
-	auto& debug = spaceDivideTree->debugDraw;
+	auto& debug = spaceDivideTree->evidenceDebugDraw;
 	debug->Clear();
 	if (evidenceView == PortfolioEvidenceView::QuadTree)
 	{
@@ -635,7 +600,7 @@ void Terrain::DrawNodeMiniMap(PortfolioEvidenceView view)
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	drawList->AddRectFilled(origin, ImVec2(origin.x + mapSize, origin.y + mapSize),
 		IM_COL32(12, 18, 24, 235), 3.0f);
-	const float patchCount = std::pow(2.0f, static_cast<float>(devideTreeDepth));
+	const float patchCount = std::pow(2.0f, static_cast<float>((std::max)(devideTreeDepth, 0)));
 	const float cell = mapSize / patchCount;
 	for (const auto& [index, node] : spaceDivideTree->leafNodeMap)
 	{
@@ -713,10 +678,11 @@ void Terrain::DrawEvidenceInspector()
 	if (!ImGui::Begin("Portfolio evidence inspector", &showEvidenceInspector))
 	{
 		ImGui::End();
+		ClearEvidenceDebug();
 		return;
 	}
 	ImGui::TextUnformatted("LIVE / manually operated editor session");
-	ImGui::TextUnformatted("Blender MCP cinematic assets + 2K PBR textures");
+	ImGui::TextUnformatted("FBX runtime assets + fallback material support");
 	ImGui::Separator();
 	int selected = static_cast<int>(evidenceView);
 	ImGui::SetNextItemWidth(245.0f);
@@ -753,7 +719,7 @@ void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
 	{
 		DrawNodeMiniMap(view); ImGui::SameLine(); ImGui::BeginGroup();
 		ImGui::Text("Visible: %zu", visibleNodes);
-		ImGui::Text("Culled: %zu", totalNodes - visibleNodes);
+		ImGui::Text("Culled: %zu", totalNodes >= visibleNodes ? totalNodes - visibleNodes : 0u);
 		ImGui::Text("Test: OBB vs 6 planes");
 		ImGui::TextColored(ImVec4(0.15f, 1.0f, 0.35f, 1.0f), "GREEN: submitted");
 		ImGui::TextColored(ImVec4(1.0f, 0.20f, 0.12f, 1.0f), "RED: rejected");
@@ -762,11 +728,13 @@ void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
 	}
 	else if (view == PortfolioEvidenceView::HeightMap)
 	{
-		const auto range = std::minmax_element(vertices.begin(), vertices.end(),
-			[](const PNCTVertex& left, const PNCTVertex& right)
-			{ return left.position.y < right.position.y; });
-		if (range.first != vertices.end())
+		if (!vertices.empty())
+		{
+			const auto range = std::minmax_element(vertices.begin(), vertices.end(),
+				[](const PNCTVertex& left, const PNCTVertex& right)
+				{ return left.position.y < right.position.y; });
 			ImGui::Text("World height: %.3f .. %.3f m", range.first->position.y, range.second->position.y);
+		}
 		ImGui::Text("Brush: %.1f m / mode: Height", brushSize);
 		if (evidencePickFound)
 			ImGui::Text("Nearest hit: node %u / %.2f m / (%.1f, %.1f, %.1f)",
@@ -814,21 +782,24 @@ void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
 		{
 			if (!object || !object->GetModelRenderer()) continue;
 			auto model = object->GetModelRenderer()->GetModel();
-			if (model && model->GetName() == L"SK_StoneGolem_01")
+			if (model && model->HasAnimation())
 			{
-				animatedModel = model; ++instances;
+				if (!animatedModel) animatedModel = model;
+				if (model == animatedModel) ++instances;
 			}
 		}
 		if (animatedModel)
 		{
-			ImGui::Text("SK_StoneGolem_01: %u runtime rig nodes / %u map instances",
+			ImGui::Text("%s: %u bones / %u map instances",
+				Utils::WStringToString(animatedModel->GetName()).c_str(),
 				animatedModel->GetBoneCount(), instances);
-			ImGui::TextUnformatted("Blender source rig: 18 deform bones");
 			for (const auto& clip : animatedModel->GetAnimations())
 				if (clip) ImGui::Text("%s: %u frames @ %.0f fps (%.2f s)",
 					Utils::WStringToString(clip->name).c_str(), clip->frameCount,
 					clip->frameRate, clip->duration);
 		}
+		else
+			ImGui::TextUnformatted("No animated model is currently loaded");
 		const auto& stats = InstancingManager::GetInstance().GetLastMainStats();
 		ImGui::Text("GPU-skinned visible instances: %u", stats.animatedInstances);
 		ImGui::TextUnformatted("R32G32B32A32 transform texture / max 4 weights");
@@ -848,35 +819,56 @@ void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
 		bool enabled = mapRenderer->IsNormalMappingEnabled();
 		if (ImGui::Checkbox("Enable tangent-space normal map", &enabled))
 			mapRenderer->SetNormalMappingEnabled(enabled);
-		std::shared_ptr<Material> material;
+		std::shared_ptr<Material> previewMaterial;
+		std::string previewModel;
+		bool normalMapBound = false;
 		for (const auto& object : spaceDivideTree->objectManager->objectList)
 		{
 			if (!object || !object->GetModelRenderer()) continue;
 			auto model = object->GetModelRenderer()->GetModel();
-			if (model && model->GetName() == L"SM_WatchTower_01" && !model->GetMaterials().empty())
-			{ material = model->GetMaterials().back(); break; }
+			if (!model) continue;
+			for (const auto& material : model->GetMaterials())
+			{
+				if (!material) continue;
+				if (!previewMaterial) { previewMaterial = material; previewModel = Utils::WStringToString(model->GetName()); }
+				if (material->GetNormalMap())
+				{
+					previewMaterial = material;
+					previewModel = Utils::WStringToString(model->GetName());
+					normalMapBound = true;
+					break;
+				}
+			}
+			if (normalMapBound) break;
 		}
-		if (material)
+		if (previewMaterial)
 		{
+			ImGui::Text("Material source: %s", previewModel.c_str());
 			const std::array<std::pair<const char*, std::shared_ptr<Texture>>, 3> maps{
-				std::pair{"BC7 Albedo", material->GetDiffuseMap()},
-				std::pair{"BC5 Normal", material->GetNormalMap()},
-				std::pair{"BC4 Specular", material->GetSpecularMap()}};
+				std::pair{"Diffuse", previewMaterial->GetDiffuseMap()},
+				std::pair{"Normal", previewMaterial->GetNormalMap()},
+				std::pair{"Specular", previewMaterial->GetSpecularMap()}};
 			for (std::size_t index = 0; index < maps.size(); ++index)
 			{
 				ImGui::BeginGroup(); ImGui::TextUnformatted(maps[index].first);
-				if (maps[index].second) ImGui::Image(maps[index].second->GetShaderResourceView().Get(), ImVec2(92, 92));
+				if (maps[index].second)
+					ImGui::Image(maps[index].second->GetShaderResourceView().Get(), ImVec2(92, 92));
+				else ImGui::TextUnformatted("not bound");
 				ImGui::EndGroup(); if (index + 1u < maps.size()) ImGui::SameLine();
 			}
 		}
-		ImGui::TextUnformatted("Imported tangents -> TBN -> BC5 normal reconstruction");
+		else
+			ImGui::TextUnformatted("No material is currently loaded");
+		if (!normalMapBound)
+			ImGui::TextUnformatted("Current FBX material has no normal map; fallback material is active");
+		ImGui::TextUnformatted("Imported tangents -> TBN -> normal reconstruction when a map is bound");
 	}
 	else if (view == PortfolioEvidenceView::EnvironmentMapping)
 	{
 		bool enabled = mapRenderer->IsEnvironmentMappingEnabled();
 		if (ImGui::Checkbox("Render reflective/refractive probe", &enabled))
 			mapRenderer->SetEnvironmentMappingEnabled(enabled);
-		ImGui::TextUnformatted("ENV_FantasySky_01: BC7 sRGB cubemap");
+		ImGui::TextUnformatted("ENV_FantasySky_01: retained cubemap");
 		ImGui::TextUnformatted("Reflection + refraction + Fresnel blend");
 		ImGui::TextUnformatted("Rotate/move camera: probe samples the live view direction");
 	}
@@ -910,334 +902,6 @@ void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
 		if (ImGui::Button("Load...")) { load = true; save = false; create = false; }
 		ImGui::TextWrapped("%s", statusMessage.c_str());
 	}
-}
-
-void Terrain::ConfigureShowcaseAssets()
-{
-	if (showcaseMode == PortfolioShowcaseMode::None || !spaceDivideTree ||
-		!spaceDivideTree->objectManager)
-		return;
-
-	std::uint32_t animatedIndex = 0;
-	for (const auto& object : spaceDivideTree->objectManager->objectList)
-	{
-		if (!object || !object->GetModelRenderer())
-			continue;
-		auto renderer = object->GetModelRenderer();
-		auto model = renderer->GetModel();
-		if (model && showcaseMode == PortfolioShowcaseMode::AnimationInstancing &&
-			model->GetName() != L"TEST_AnimRig4_01")
-		{
-			SceneManager::GetInstance().GetCurrentScene()->Remove(object);
-			continue;
-		}
-		if (model && showcaseMode == PortfolioShowcaseMode::NormalEnvironment &&
-			model->GetName() == L"TEST_AnimRig4_01")
-		{
-			SceneManager::GetInstance().GetCurrentScene()->Remove(object);
-			continue;
-		}
-		if (!model || model->GetName() != L"TEST_AnimRig4_01" || model->GetAnimationCount() == 0)
-			continue;
-
-		auto& keyframe = renderer->GetKeyFrameDesc();
-		keyframe.animIdx = static_cast<int>(animatedIndex % model->GetAnimationCount());
-		const auto animation = model->GetAnimationByIndex(keyframe.animIdx);
-		if (animation && animation->frameCount > 0)
-		{
-			keyframe.currentFrame = (animatedIndex * 11u) % animation->frameCount;
-			keyframe.nextFrame = (keyframe.currentFrame + 1u) % animation->frameCount;
-			keyframe.ratio = 0.0f;
-			keyframe.sumTime = static_cast<float>(animatedIndex % 5u) * 0.004f;
-			keyframe.speed = 0.75f + static_cast<float>(animatedIndex % 4u) * 0.18f;
-		}
-		++animatedIndex;
-	}
-}
-
-void Terrain::UpdateShowcaseDebug()
-{
-	if (showcaseMode == PortfolioShowcaseMode::None || !spaceDivideTree)
-		return;
-	++showcaseFrame;
-	if (showcaseDebugPrepared || showcaseFrame < 3u || !spaceDivideTree->debugDraw)
-		return;
-
-	auto& debug = spaceDivideTree->debugDraw;
-	debug->Clear();
-	if (showcaseMode == PortfolioShowcaseMode::QuadTreeFrustum)
-	{
-		for (const auto& [index, node] : spaceDivideTree->leafNodeMap)
-		{
-			if (!node) continue;
-			const bool visible = std::find(spaceDivideTree->drawNodeIndexList.begin(),
-				spaceDivideTree->drawNodeIndexList.end(), index) != spaceDivideTree->drawNodeIndexList.end();
-			debug->DrawBox(node->boundingBox, visible
-				? Color(0.10f, 1.00f, 0.45f, 1.0f) : Color(1.00f, 0.20f, 0.16f, 1.0f));
-		}
-	}
-	else if (showcaseMode == PortfolioShowcaseMode::Lod)
-	{
-		std::vector<std::shared_ptr<SectionNode>> visibleNodes;
-		visibleNodes.reserve(spaceDivideTree->drawNodeIndexList.size());
-		for (const int index : spaceDivideTree->drawNodeIndexList)
-		{
-			const auto found = spaceDivideTree->leafNodeMap.find(index);
-			if (found != spaceDivideTree->leafNodeMap.end() && found->second)
-				visibleNodes.push_back(found->second);
-		}
-		spaceDivideTree->staticLOD->Prepare(visibleNodes);
-		const std::array<Color, 4> colors{
-			Color(0.15f, 0.95f, 1.00f, 1.0f), Color(0.25f, 1.00f, 0.30f, 1.0f),
-			Color(1.00f, 0.82f, 0.15f, 1.0f), Color(1.00f, 0.25f, 0.18f, 1.0f)};
-		for (const auto& node : visibleNodes)
-			debug->DrawBox(node->boundingBox, colors[(std::min)(node->lodLevel, 3u)]);
-	}
-	else if (showcaseMode == PortfolioShowcaseMode::PickingHeightSplatting)
-	{
-		Ray ray;
-		ray.origin = Vector3(0.0f, 120.0f, 0.0f);
-		ray.direction = Vector3(0.0f, -1.0f, 0.0f);
-		const auto hit = picking->FindPickFace(ray, leafNodeIndexList, spaceDivideTree->leafNodeMap);
-		if (hit)
-		{
-			showcasePickFound = true;
-			showcasePickPoint = hit->point;
-			showcasePickDistance = hit->distance;
-			showcasePickNode = hit->node ? hit->node->nodeIndex : 0u;
-			auto selectedNode = hit->node;
-			picking->FindChangeVertex(hit->point, 12.0f,
-				static_cast<int>(spaceDivideTree->leafNodeMap.size()), selectedNode, vertices);
-			if (selectedNode)
-				debug->DrawBox(selectedNode->boundingBox, Color(0.10f, 0.95f, 1.00f, 1.0f));
-
-			Cube brushBounds;
-			Vector3 brushMinimum(hit->point.x - 12.0f, hit->point.y - 0.35f, hit->point.z - 12.0f);
-			Vector3 brushMaximum(hit->point.x + 12.0f, hit->point.y + 0.35f, hit->point.z + 12.0f);
-			brushBounds.SetCube(brushMinimum, brushMaximum);
-			debug->DrawBox(brushBounds, Color(1.00f, 0.84f, 0.08f, 1.0f));
-
-			Cube hitMarker;
-			Vector3 markerMinimum = hit->point - Vector3(0.8f);
-			Vector3 markerMaximum = hit->point + Vector3(0.8f);
-			hitMarker.SetCube(markerMinimum, markerMaximum);
-			debug->DrawBox(hitMarker, Color(1.00f, 0.15f, 0.85f, 1.0f));
-		}
-	}
-	showcaseDebugPrepared = true;
-}
-
-void Terrain::DrawShowcaseOverlay()
-{
-	const ImGuiWindowFlags flags = ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-		ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings;
-	float height = 235.0f;
-	if (showcaseMode == PortfolioShowcaseMode::PickingHeightSplatting ||
-		showcaseMode == PortfolioShowcaseMode::DepthShadow ||
-		showcaseMode == PortfolioShowcaseMode::NormalEnvironment)
-		height = 300.0f;
-	ImGui::SetNextWindowPos(ImVec2(18.0f, 18.0f), ImGuiCond_Always);
-	ImGui::SetNextWindowSize(ImVec2(500.0f, height), ImGuiCond_Always);
-	ImGui::SetNextWindowBgAlpha(0.92f);
-	if (!ImGui::Begin("Portfolio runtime evidence", nullptr, flags))
-	{
-		ImGui::End();
-		return;
-	}
-	ImGui::SetScrollX(0.0f);
-
-	ImGui::TextUnformatted(PortfolioShowcaseTitle(showcaseMode));
-	ImGui::Separator();
-
-	switch (showcaseMode)
-	{
-	case PortfolioShowcaseMode::QuadTreeFrustum:
-	{
-		const auto total = spaceDivideTree->leafNodeMap.size();
-		const auto visible = spaceDivideTree->drawNodeIndexList.size();
-		ImGui::Text("QuadTree depth: %d / leaf OBB nodes: %zu", devideTreeDepth, total);
-		ImGui::Text("Camera frustum result: %zu visible / %zu culled", visible, total - visible);
-		ImGui::Text("Collision test: oriented box vs 6 frustum planes");
-		ImGui::Spacing();
-		ImGui::TextColored(ImVec4(0.10f, 1.00f, 0.45f, 1.0f), "GREEN: submitted terrain nodes");
-		ImGui::TextColored(ImVec4(1.00f, 0.20f, 0.16f, 1.0f), "RED: rejected nodes (outside camera frustum)");
-		break;
-	}
-	case PortfolioShowcaseMode::PickingHeightSplatting:
-	{
-		if (auto* alpha = splatting->GetAlphaSrv())
-		{
-			ImGui::Image(alpha, ImVec2(150.0f, 150.0f));
-			ImGui::SameLine();
-		}
-		ImGui::BeginGroup();
-		ImGui::TextUnformatted("RGBA8 splat control map");
-		ImGui::Text("Pick pipeline: Ray -> leaf OBB -> nearest face");
-		if (showcasePickFound)
-		{
-			ImGui::Text("Hit node: %u / distance: %.2f m", showcasePickNode, showcasePickDistance);
-			ImGui::Text("World hit: (%.1f, %.1f, %.1f)", showcasePickPoint.x,
-				showcasePickPoint.y, showcasePickPoint.z);
-			ImGui::Text("12 m brush: %zu vertices / %zu nodes",
-				picking->UpdateVertexIdxList.size(), picking->UpdateNodeIdxList.size());
-		}
-		const auto [minimum, maximum] = std::minmax_element(vertices.begin(), vertices.end(),
-			[](const PNCTVertex& left, const PNCTVertex& right)
-			{
-				return left.position.y < right.position.y;
-			});
-		if (minimum != vertices.end())
-			ImGui::Text("World height range: %.2f .. %.2f m", minimum->position.y, maximum->position.y);
-		ImGui::TextUnformatted("CYAN node / YELLOW brush / MAGENTA hit");
-		ImGui::EndGroup();
-		break;
-	}
-	case PortfolioShowcaseMode::Lod:
-	{
-		std::array<std::uint32_t, 8> counts{};
-		std::uint32_t stitched = 0;
-		for (const int index : spaceDivideTree->drawNodeIndexList)
-		{
-			const auto found = spaceDivideTree->leafNodeMap.find(index);
-			if (found == spaceDivideTree->leafNodeMap.end() || !found->second) continue;
-			const auto& node = found->second;
-			if (node->lodLevel < counts.size()) ++counts[node->lodLevel];
-			if (node->lodType != 0u) ++stitched;
-		}
-		ImGui::Text("Visible patches: %zu / LOD levels: 0..%u",
-			spaceDivideTree->drawNodeIndexList.size(), spaceDivideTree->staticLOD->patchLodCount);
-		for (std::uint32_t level = 0; level <= spaceDivideTree->staticLOD->patchLodCount && level < counts.size(); ++level)
-			ImGui::Text("LOD%u patches: %u", level, counts[level]);
-		ImGui::Text("Neighbor edge-stitch variants active: %u", stitched);
-		ImGui::TextUnformatted("Two-phase selection: levels first, edge types second");
-		ImGui::TextUnformatted("Wireframe exposes distance-based index-buffer density");
-		break;
-	}
-	case PortfolioShowcaseMode::AnimationInstancing:
-	{
-		const auto& stats = InstancingManager::GetInstance().GetLastMainStats();
-		ImGui::Text("Frustum-visible objects: %u", stats.visibleObjects);
-		ImGui::Text("Instance groups: %u / indexed draw batches: %u",
-			stats.instanceGroups, stats.drawBatches);
-		ImGui::Text("Animated instances: %u / static instances: %u",
-			stats.animatedInstances, stats.staticInstances);
-		ImGui::Spacing();
-		ImGui::TextUnformatted("TEST_AnimRig4_01: 4 bones / max 4 weights per vertex");
-		ImGui::TextUnformatted("Clips distributed per instance: Idle / Bend / RootMotion");
-		ImGui::TextUnformatted("GPU skinning source: R32G32B32A32 TransformMap texture array");
-		break;
-	}
-	case PortfolioShowcaseMode::NormalEnvironment:
-	{
-		std::shared_ptr<Material> previewMaterial;
-		if (spaceDivideTree->objectManager)
-		{
-			for (const auto& object : spaceDivideTree->objectManager->objectList)
-			{
-				if (!object || !object->GetModelRenderer()) continue;
-				auto model = object->GetModelRenderer()->GetModel();
-				if (model && model->GetName() == L"TEST_StaticMaterials_01" && !model->GetMaterials().empty())
-				{
-					previewMaterial = model->GetMaterials().front();
-					break;
-				}
-			}
-		}
-		if (previewMaterial)
-		{
-			const std::array<std::pair<const char*, std::shared_ptr<Texture>>, 3> maps{
-				std::pair{"BC7 Albedo", previewMaterial->GetDiffuseMap()},
-				std::pair{"BC5 Normal", previewMaterial->GetNormalMap()},
-				std::pair{"BC4 Specular", previewMaterial->GetSpecularMap()}};
-			for (std::size_t index = 0; index < maps.size(); ++index)
-			{
-				ImGui::BeginGroup();
-				ImGui::TextUnformatted(maps[index].first);
-				if (maps[index].second)
-					ImGui::Image(maps[index].second->GetShaderResourceView().Get(), ImVec2(92.0f, 92.0f));
-				ImGui::EndGroup();
-				if (index + 1u < maps.size()) ImGui::SameLine();
-			}
-		}
-		ImGui::TextUnformatted("Normal path: tangent-space TBN lighting");
-		ImGui::TextUnformatted("Reflective cube: cubemap reflection/refraction + Fresnel");
-		break;
-	}
-	case PortfolioShowcaseMode::DepthShadow:
-	{
-		if (auto* shadow = mapRenderer->GetShadowMapSrv())
-		{
-			ImGui::Image(shadow, ImVec2(170.0f, 170.0f));
-			ImGui::SameLine();
-		}
-		const auto& stats = InstancingManager::GetInstance().GetLastShadowStats();
-		ImGui::BeginGroup();
-		ImGui::Text("Depth target: %ux%u", mapRenderer->GetShadowResolution(),
-			mapRenderer->GetShadowResolution());
-		ImGui::Text("Light-frustum casters: %u", stats.visibleObjects);
-		ImGui::Text("Shadow draw batches: %u", stats.drawBatches);
-		ImGui::TextUnformatted("Pass order: Shadow -> Main -> UI");
-		ImGui::TextUnformatted("Projection: terrain AABB");
-		ImGui::TextUnformatted("Stability: light-space texel snapping");
-		ImGui::EndGroup();
-		break;
-	}
-	case PortfolioShowcaseMode::SaveLoad:
-	{
-		ImGui::Text("Source: %s", currentMapPath.filename().string().c_str());
-		ImGui::Text("Header: DXMP / little-endian / version %u", dx::MapDocument::CurrentVersion);
-		ImGui::Text("Map: %ux%u / tree depth %d / cell %.2f m", colNum, rowNum,
-			devideTreeDepth, cellDistance);
-		ImGui::Text("Sections: %zu world heights / %zu RGBA bytes / %zu objects",
-			heightMap->GetWorldHeights().size(), splatting->GetRgba().size(),
-			spaceDivideTree->ExportObjects().size());
-		ImGui::Text("Temporary file: %llu bytes", static_cast<unsigned long long>(showcaseRoundTripBytes));
-		ImGui::Spacing();
-		ImGui::TextColored(showcaseRoundTripPassed
-			? ImVec4(0.20f, 1.00f, 0.35f, 1.0f) : ImVec4(1.00f, 0.20f, 0.16f, 1.0f),
-			"Atomic-style write + reload + exact compare: %s",
-			showcaseRoundTripPassed ? "PASS" : "FAIL");
-		ImGui::TextWrapped("%s", showcaseRoundTripStatus.c_str());
-		break;
-	}
-	default:
-		break;
-	}
-
-	ImGui::Separator();
-	ImGui::Text("Runtime frame %u / D3D11 WARP capture", showcaseFrame);
-	ImGui::End();
-}
-
-void Terrain::RunShowcaseRoundTrip()
-{
-	if (showcaseMode != PortfolioShowcaseMode::SaveLoad)
-		return;
-
-	std::error_code error;
-	const auto tempRoot = std::filesystem::temp_directory_path(error);
-	if (error)
-	{
-		showcaseRoundTripStatus = "Could not resolve the temporary directory";
-		return;
-	}
-	const auto path = tempRoot /
-		(L"DX_MapTool_Portfolio_" + std::to_wstring(GetCurrentProcessId()) + L".dxmap");
-	const auto expected = BuildDocument();
-	const auto saveResult = expected.Save(path);
-	if (!saveResult)
-	{
-		showcaseRoundTripStatus = "Save rejected: " + saveResult.status.message;
-		return;
-	}
-	showcaseRoundTripBytes = std::filesystem::file_size(path, error);
-	const auto loadResult = dx::MapDocument::Load(path);
-	showcaseRoundTripPassed = loadResult && loadResult.document == expected;
-	showcaseRoundTripStatus = showcaseRoundTripPassed
-		? "All height, splat and TEST_* object records restored exactly"
-		: (loadResult ? "Reloaded document differs from the saved source"
-			: "Load rejected: " + loadResult.status.message);
-	std::filesystem::remove(path, error);
 }
 
 // -------------------------------------------------------------------------------

@@ -154,9 +154,6 @@ std::filesystem::path ResolveLegacySidecar(const std::filesystem::path& mapPath,
 
 std::string LegacyAssetId(const std::string& modelName)
 {
-    if (modelName == "Tower") return "LEGACY_Tower";
-    if (modelName == "Cerberus") return "LEGACY_Cerberus";
-    if (modelName == "Ship") return "LEGACY_Ship";
     return modelName;
 }
 

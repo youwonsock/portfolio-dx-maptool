@@ -6,15 +6,13 @@ matrix ProjectionD;
 
 PNCTOutput VS(PNCTVertex input)
 {
-    PNCTOutput output;
-    output.position = input.position, WorldD;
-    output.position = mul(output.position, ViewD);
+    PNCTOutput output = (PNCTOutput)0;
+    float4 worldPosition = mul(input.position, WorldD);
+    output.position = mul(worldPosition, ViewD);
     output.position = mul(output.position, ProjectionD);
-	
     output.color = input.color;
     output.normal = input.normal;
     output.uv = input.uv;
-	
     return output;
 }
 

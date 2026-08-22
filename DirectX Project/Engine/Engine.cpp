@@ -7,14 +7,9 @@
 
 Engine::Engine(EngineDesc& desc)
 {
-	window->CreateClientWindow(desc.hInstance, desc.appName.c_str(), desc.width, desc.height, !desc.hiddenWindow);
+	window->CreateClientWindow(desc.hInstance, desc.appName.c_str(), desc.width, desc.height);
 
 	vSync = desc.vsync;
-	isWindowed = desc.windowed;
-	useWarp = desc.useWarp;
-	hiddenWindow = desc.hiddenWindow;
-	frameLimit = desc.frameLimit;
-	capturePath = desc.capturePath;
 	app = desc.app;
 
 	Run();
@@ -25,14 +20,12 @@ bool Engine::EngineInit()
 	window = std::make_shared<Window>();
 	graphics = std::make_shared<Graphics>();
 
-	graphics->Init(vSync, useWarp);
-	if (frameLimit == 0)
-		graphics->SetCapturePath(capturePath);
+	graphics->Init(vSync);
 
 	// Init Manager
 	{
 		TimeManager::GetInstance().Init();
-		if (!InputManager::GetInstance().Init(Global::g_hInstance, Global::g_hWnd, !hiddenWindow))
+		if (!InputManager::GetInstance().Init(Global::g_hInstance, Global::g_hWnd, true))
 			return false;
 		ResourceManager::GetInstance().Init();
 		ImGuiManager::GetInstance().Init();
@@ -168,7 +161,6 @@ void Engine::Run()
 	}
 
 	MSG msg = { 0 };
-	std::uint32_t renderedFrames = 0;
 	while (msg.message != WM_QUIT)
 	{
 		if (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
@@ -190,16 +182,11 @@ void Engine::Run()
 			if (!fixedUpdateSucceeded)
 				break;
 
-			if (frameLimit > 0 && !capturePath.empty() && renderedFrames + 1u == frameLimit)
-				graphics->SetCapturePath(std::move(capturePath));
-
 			if (!EngineRender())
 			{
 				exitCode = 2;
 				break;
 			}
-			if (frameLimit > 0 && ++renderedFrames >= frameLimit)
-				break;
 		}
 	}
 

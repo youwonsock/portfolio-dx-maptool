@@ -72,7 +72,7 @@ void Graphics::CreateDevice()
 
     HRESULT hr = D3D11CreateDevice(
         nullptr,
-		useWarp ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE,
+		D3D_DRIVER_TYPE_HARDWARE,
         nullptr,
         flags,
         &featureLevel, 1,
@@ -122,10 +122,9 @@ void Graphics::CreateSwapChain(int wWidth, int wHeight)
         Utils::ShowErrorMessage(hr);
 }
 
-void Graphics::Init(bool enableVSync, bool enableWarp)
+void Graphics::Init(bool enableVSync)
 {
 	vSync = enableVSync;
-	useWarp = enableWarp;
     CreateDevice();
     CreateSwapChain( Global::g_windowWidth, Global::g_windowHeight);
 
@@ -147,33 +146,6 @@ void Graphics::PreRender()
 
 bool Graphics::PostRender()
 {
-	if (!capturePath.empty())
-	{
-		ComPtr<ID3D11Texture2D> backBuffer;
-		DirectX::ScratchImage image;
-		HRESULT captureResult = pSwapChain->GetBuffer(0, IID_PPV_ARGS(backBuffer.GetAddressOf()));
-		if (SUCCEEDED(captureResult))
-			captureResult = DirectX::CaptureTexture(pDevice.Get(), pImmediateContext.Get(), backBuffer.Get(), image);
-		if (SUCCEEDED(captureResult))
-		{
-			const std::filesystem::path target(capturePath);
-			std::error_code error;
-			if (!target.parent_path().empty())
-				std::filesystem::create_directories(target.parent_path(), error);
-			if (error)
-				captureResult = HRESULT_FROM_WIN32(error.value());
-			else
-				captureResult = DirectX::SaveToWICFile(image.GetImages(), image.GetImageCount(),
-					DirectX::WIC_FLAGS_FORCE_RGB, DirectX::GetWICCodec(DirectX::WIC_CODEC_PNG),
-					target.c_str());
-		}
-		capturePath.clear();
-		if (FAILED(captureResult))
-		{
-			OutputDebugStringW((L"Frame capture failed: " + std::to_wstring(captureResult) + L"\n").c_str());
-			return false;
-		}
-	}
 	const HRESULT result = pSwapChain->Present(dx::PresentSyncInterval(vSync), 0);
 	if (FAILED(result))
 	{

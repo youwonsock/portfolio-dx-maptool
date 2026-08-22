@@ -6,6 +6,8 @@
 
 namespace
 {
+constexpr const char* CheckerboardAssetId = "TEX_Checkerboard";
+
 std::filesystem::path ResolveTexture(const std::string& assetId)
 {
 	if (const auto path = dx::AssetLocator::Instance().Resolve(assetId))
@@ -187,7 +189,7 @@ void Splatting::Load(std::wstring filePath)
 		descriptorLoaded = descriptorLoaded && reader.ReadString(alphaPath, 32u * 1024u);
 	}
 	if (!descriptorLoaded)
-		textureAssetIds = {"TEX_Splat_Red", "TEX_Splat_Green", "TEX_Splat_Blue", "TEX_Splat_White"};
+		textureAssetIds.fill(CheckerboardAssetId);
 
 	LoadLayerTextures();
 	if (!alphaPath.empty())
@@ -220,6 +222,7 @@ void Splatting::LoadLayerTextures()
 				Utils::StringToWString(textureAssetIds[index]) + L"] at " + path.wstring() +
 				L"; using checkerboard fallback\n";
 			OutputDebugStringW(message.c_str());
+			textureAssetIds[index] = CheckerboardAssetId;
 			textures[index]->Load(fallback.wstring());
 		}
 	}

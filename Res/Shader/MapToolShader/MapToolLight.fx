@@ -12,6 +12,7 @@ Texture2D ShadowMap;
 // loaded material or render pipeline. They default to the production behavior.
 bool EnableNormalMapping = true;
 bool EnableDepthShadow = true;
+bool HasNormalMap = false;
 
 /// Struct ///
 

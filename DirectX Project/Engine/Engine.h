@@ -14,22 +14,12 @@ struct EngineDesc
 	float width = 800;
 	float height = 600;
 	bool vsync = false;
-	bool windowed = true;
-	bool useWarp = false;
-	bool hiddenWindow = false;
-	std::uint32_t frameLimit = 0;
-	std::wstring capturePath;
 };
 
 class Engine
 {
 private:
 	bool vSync = false;
-	bool isWindowed = true;
-	bool useWarp = false;
-	bool hiddenWindow = false;
-	std::uint32_t frameLimit = 0;
-	std::wstring capturePath;
 	int exitCode = 0;
 	dx::FixedStepScheduler fixedStepScheduler;
 	std::shared_ptr<IExecute> app = nullptr;

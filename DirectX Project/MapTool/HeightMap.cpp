@@ -72,7 +72,7 @@ bool HeightMap::Init(UINT& requestedRowNum, UINT& requestedColNum, float scale,
 		const auto* image = info->GetImage(0, 0, 0);
 		if (image && image->pixels && image->rowPitch >= metadata.width * 4u)
 		{
-			UINT target = static_cast<UINT>(std::min(metadata.width, metadata.height));
+			UINT target = static_cast<UINT>((std::min)(metadata.width, metadata.height));
 			if (metadata.width != metadata.height || !CheckSquare(static_cast<int>(target - 1u)))
 				target = static_cast<UINT>(ResizeMap(static_cast<int>(target)));
 			rowNum = colNum = target;
@@ -96,7 +96,7 @@ bool HeightMap::Init(UINT& requestedRowNum, UINT& requestedColNum, float scale,
 
 	if (requestedRowNum != requestedColNum || !CheckSquare(static_cast<int>(requestedRowNum - 1u)))
 	{
-		const auto dimension = static_cast<UINT>(ResizeMap(static_cast<int>(std::min(requestedRowNum, requestedColNum))));
+		const auto dimension = static_cast<UINT>(ResizeMap(static_cast<int>((std::min)(requestedRowNum, requestedColNum))));
 		requestedRowNum = requestedColNum = dimension;
 	}
 	rowNum = requestedRowNum;

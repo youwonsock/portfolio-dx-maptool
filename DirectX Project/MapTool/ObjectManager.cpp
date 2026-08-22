@@ -2,10 +2,10 @@
 #include "ObjectManager.h"
 
 #include "SectionNode.h"
+#include "DebugDrawer.h"
 #include "AssetPipeline/AssetPipeline.h"
 #include "DXCore/AssetLocator.h"
 #include "DXCore/BinaryIO.h"
-#include "DebugDrawer.h"
 
 namespace
 {
@@ -25,6 +25,34 @@ void ReportObjectError(const std::string& message)
 {
 	const std::wstring text = L"ObjectManager: " + Utils::StringToWString(message) + L"\n";
 	OutputDebugStringW(text.c_str());
+}
+
+std::filesystem::path FbxSourceRoot()
+{
+	std::error_code error;
+	wchar_t configured[32768]{};
+	const DWORD configuredLength = GetEnvironmentVariableW(
+		L"DX_SOURCE_ROOT", configured, static_cast<DWORD>(_countof(configured)));
+	if (configuredLength > 0 && configuredLength < _countof(configured))
+	{
+		const std::filesystem::path path(std::wstring(configured, configuredLength));
+		if (std::filesystem::is_directory(path, error))
+			return path;
+	}
+
+	const auto assetRoot = dx::AssetLocator::Instance().Root();
+	error.clear();
+	const std::filesystem::path candidates[] = {
+		assetRoot.parent_path() / L"Assets" / L"Source",
+		std::filesystem::current_path(error) / L"Assets" / L"Source",
+		assetRoot / L"Assets" / L"Source"};
+	for (const auto& candidate : candidates)
+	{
+		error.clear();
+		if (std::filesystem::is_directory(candidate, error))
+			return candidate;
+	}
+	return assetRoot;
 }
 }
 
@@ -142,7 +170,7 @@ void ObjectManager::ShowObjectUI()
 
 	if (ImGui::Button("Import FBX File"))
 	{
-		const auto sourceRoot = dx::AssetLocator::Instance().Root() / L"Assets";
+		const auto sourceRoot = FbxSourceRoot();
 		ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose File",
 			"FBX files(*.fbx *.FBX){.fbx,.FBX}", sourceRoot.string());
 	}
@@ -331,10 +359,15 @@ void ObjectManager::ShowObjectPickingUI()
 	}
 }
 
-void ObjectManager::ShowBoundingBox(std::shared_ptr<DebugDrawer>& debugDraw)
+void ObjectManager::ShowBoundingBox(const std::shared_ptr<DebugDrawer>& debugDraw)
 {
+	if (!debugDraw)
+		return;
 	for (const auto& object : objectList)
-		debugDraw->DrawBox(object->GetTransform()->GetBoundingBox(), Color(0, 0, 1, 0));
+	{
+		if (object && object->GetTransform())
+			debugDraw->DrawBox(object->GetTransform()->GetBoundingBox(), Color(0.0f, 0.0f, 1.0f, 1.0f));
+	}
 }
 
 ObjectManager::ObjectManager() = default;

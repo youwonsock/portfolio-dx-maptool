@@ -5,7 +5,11 @@
   <Animations>
     <Clip name="Idle" path="SK_StoneGolem_01_Idle.anim"/>
     <Clip name="Walk" path="SK_StoneGolem_01_Walk.anim"/>
+    <Clip name="Run" path="SK_StoneGolem_01_Run.anim"/>
     <Clip name="Attack" path="SK_StoneGolem_01_Attack.anim"/>
+    <Clip name="Slash" path="SK_StoneGolem_01_Slash.anim"/>
+    <Clip name="Block" path="SK_StoneGolem_01_Block.anim"/>
+    <Clip name="Death" path="SK_StoneGolem_01_Death.anim"/>
   </Animations>
   <LegacyAliases>
   </LegacyAliases>

@@ -5,7 +5,6 @@
 #include "Terrain.h"
 #include "StaticLOD.h"
 #include "ObjectManager.h"
-
 #include "DebugDrawer.h"
 
 SpaceDivideTree::SpaceDivideTree()
@@ -33,9 +32,8 @@ void SpaceDivideTree::Init(std::shared_ptr<Terrain> owner)
 		drawNodeIndexList.clear();
     }
 
-	{
-        debugDraw = std::make_shared<DebugDrawer>();
-	}
+	debugDraw = std::make_shared<DebugDrawer>();
+	evidenceDebugDraw = std::make_shared<DebugDrawer>();
 
     terrain = owner;
     maxDepth = terrain.lock()->devideTreeDepth;
@@ -58,73 +56,39 @@ void SpaceDivideTree::Init(std::shared_ptr<Terrain> owner)
 
 void SpaceDivideTree::Update()
 {
-    debugDraw->Update();
+	if (debugDraw)
+		debugDraw->Update();
 
-    //temp
-    if (InputManager::GetInstance().GetKeyState(DIK_P) == KeyState::PUSH)
-    {
-        // draw frustum
-        {
-            auto& frustum = CameraManager::GetInstance().GetMainCamera()->GetFrustum();
-    
-            std::vector<Vector3> points1;
-            std::vector<Vector3> points2;
-            std::vector<Vector3> points3;
-            std::vector<Vector3> points4;
-            std::vector<Vector3> points5;
-            std::vector<Vector3> points6;
-            points1.push_back(frustum.frustumCorners[1]);
-            points1.push_back(frustum.frustumCorners[2]);
-            points1.push_back(frustum.frustumCorners[0]);
-            points1.push_back(frustum.frustumCorners[3]);
-    
-            points2.push_back(frustum.frustumCorners[5]);
-            points2.push_back(frustum.frustumCorners[6]);
-            points2.push_back(frustum.frustumCorners[4]);
-            points2.push_back(frustum.frustumCorners[7]);
-    
-            points3.push_back(frustum.frustumCorners[5]);
-            points3.push_back(frustum.frustumCorners[1]);
-            points3.push_back(frustum.frustumCorners[4]);
-            points3.push_back(frustum.frustumCorners[0]);
-    
-            points4.push_back(frustum.frustumCorners[2]);
-            points4.push_back(frustum.frustumCorners[6]);
-            points4.push_back(frustum.frustumCorners[3]);
-            points4.push_back(frustum.frustumCorners[7]);
-    
-            points5.push_back(frustum.frustumCorners[5]);
-            points5.push_back(frustum.frustumCorners[6]);
-            points5.push_back(frustum.frustumCorners[1]);
-            points5.push_back(frustum.frustumCorners[2]);
-    
-            points6.push_back(frustum.frustumCorners[0]);
-            points6.push_back(frustum.frustumCorners[3]);
-            points6.push_back(frustum.frustumCorners[4]);
-            points6.push_back(frustum.frustumCorners[7]);
-    
-            debugDraw->DrawRect(points1, Vector4(0, 1, 0, 0));
-            debugDraw->DrawRect(points2, Vector4(0, 1, 0, 0));
-            debugDraw->DrawRect(points3, Vector4(0, 1, 0, 0));
-            debugDraw->DrawRect(points4, Vector4(0, 1, 0, 0));
-            debugDraw->DrawRect(points5, Vector4(0, 1, 0, 0));
-            debugDraw->DrawRect(points6, Vector4(0, 1, 0, 0));
-        }
+	if (InputManager::GetInstance().GetKeyState(DIK_P) == KeyState::PUSH)
+	{
+		const auto& frustum = CameraManager::GetInstance().GetMainCamera()->GetFrustum();
+		const std::array<std::vector<Vector3>, 6> faces{
+			std::vector<Vector3>{frustum.frustumCorners[1], frustum.frustumCorners[2],
+				frustum.frustumCorners[0], frustum.frustumCorners[3]},
+			std::vector<Vector3>{frustum.frustumCorners[5], frustum.frustumCorners[6],
+				frustum.frustumCorners[4], frustum.frustumCorners[7]},
+			std::vector<Vector3>{frustum.frustumCorners[5], frustum.frustumCorners[1],
+				frustum.frustumCorners[4], frustum.frustumCorners[0]},
+			std::vector<Vector3>{frustum.frustumCorners[2], frustum.frustumCorners[6],
+				frustum.frustumCorners[3], frustum.frustumCorners[7]},
+			std::vector<Vector3>{frustum.frustumCorners[5], frustum.frustumCorners[6],
+				frustum.frustumCorners[1], frustum.frustumCorners[2]},
+			std::vector<Vector3>{frustum.frustumCorners[0], frustum.frustumCorners[3],
+				frustum.frustumCorners[4], frustum.frustumCorners[7]}};
+		for (const auto& face : faces)
+			debugDraw->DrawRect(face, Color(0.0f, 1.0f, 0.0f, 1.0f));
 
-        // draw box
-        {
-            for (auto& idx : drawNodeIndexList)
-            {
-                auto& box = leafNodeMap[idx];
-                debugDraw->DrawBox(box->boundingBox, Vector4(1, 0, 0, 0));
-            }
-        }
+		for (const int index : drawNodeIndexList)
+		{
+			const auto found = leafNodeMap.find(index);
+			if (found != leafNodeMap.end() && found->second)
+				debugDraw->DrawBox(found->second->boundingBox, Color(1.0f, 0.0f, 0.0f, 1.0f));
+		}
+		if (objectManager)
+			objectManager->ShowBoundingBox(debugDraw);
+	}
 
-        objectManager->ShowBoundingBox(debugDraw);
-    }
-    
 	FindDrawNode();
-
 }
 
 
@@ -173,12 +137,13 @@ void SpaceDivideTree::Render(const RenderContext& context)
 		leafNodeMap[index]->Render(context.pass == RenderPass::Shadow ? 2u : mainShaderPass);
 	}
 
-
-    // for debug
-    if (context.pass == RenderPass::Main)
-    {
-        debugDraw->Render();
-    }
+	if (context.pass == RenderPass::Main)
+	{
+		if (debugDraw)
+			debugDraw->Render();
+		if (evidenceDebugDraw)
+			evidenceDebugDraw->Render();
+	}
 }
 
 // -------------------------------------------------------------------------------

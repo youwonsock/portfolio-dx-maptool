@@ -29,10 +29,6 @@ using namespace DirectX::PackedVector;
 #include <DirectXTex.h>
 #include <Effects11/d3dx11effect.h>
 
-#include <assimp/Importer.hpp>
-#include <assimp/scene.h>
-#include <assimp/postprocess.h>
-
 #include "EXLibHeaders.h"
 
 // link direct x library
@@ -51,18 +47,6 @@ using namespace DirectX::PackedVector;
 // link additional Lib library
 #pragma comment(lib, "DirectXTex.lib")
 #pragma comment(lib, "Effects11.lib")
-#ifdef _DEBUG
-#pragma comment(lib, "assimp-vc143-mtd.lib")
-#pragma comment(lib, "minizipsd.lib")
-#pragma comment(lib, "zsd.lib")
-#else
-#pragma comment(lib, "assimp-vc143-mt.lib")
-#pragma comment(lib, "minizips.lib")
-#pragma comment(lib, "zs.lib")
-#endif
-#pragma comment(lib, "poly2tri.lib")
-#pragma comment(lib, "polyclipping.lib")
-#pragma comment(lib, "pugixml.lib")
 
 using namespace DirectX;						// for DirectXMath
 using namespace Microsoft::WRL;					// for ComPtr

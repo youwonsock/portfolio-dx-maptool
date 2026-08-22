@@ -5,9 +5,9 @@
 class SectionNode;
 class Terrain;
 class RenderMgr;
-class DebugDrawer;
 class StaticLOD;
 class ObjectManager;
+class DebugDrawer;
 
 class SpaceDivideTree
 {
@@ -22,11 +22,12 @@ public:
 
 	std::shared_ptr<StaticLOD> staticLOD;
 	std::shared_ptr<ObjectManager> objectManager;
-
-	// temp : for debug
 	std::shared_ptr<DebugDrawer> debugDraw;
+	std::shared_ptr<DebugDrawer> evidenceDebugDraw;
+
 private:
 	UINT mainShaderPass = 0;
+
 	// update
 	void FindDrawNode();
 	void UpdateVertexList(std::shared_ptr<SectionNode> pNode);

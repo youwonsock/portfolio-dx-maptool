@@ -1,14 +1,13 @@
 #pragma once
 
 #include "DXCore/MapDocument.h"
-#include "PortfolioShowcase.h"
+#include "PortfolioDiagnostics.h"
 
 class SpaceDivideTree;
 class Picking;
 class HeightMap;
 class Splatting;
 class MapRenderer;
-class Picking;
 class ObjectManager;
 
 enum Mode
@@ -39,20 +38,10 @@ private:
 	};
 	MapDataDesc mapDataDesc;
 	std::filesystem::path currentMapPath;
-	std::string baseTextureAssetId = "TEX_Terrain_Grass";
+	std::string baseTextureAssetId = "TEX_Checkerboard";
 	std::string statusMessage;
-	std::wstring initialMapPath;
 	bool ready = false;
-	PortfolioShowcaseMode showcaseMode = PortfolioShowcaseMode::None;
-	std::uint32_t showcaseFrame = 0;
-	bool showcaseDebugPrepared = false;
-	bool showcasePickFound = false;
-	Vector3 showcasePickPoint = Vector3::Zero;
-	float showcasePickDistance = 0.0f;
-	UINT showcasePickNode = 0;
-	bool showcaseRoundTripPassed = false;
-	std::uintmax_t showcaseRoundTripBytes = 0;
-	std::string showcaseRoundTripStatus;
+
 	PortfolioEvidenceView evidenceView = PortfolioEvidenceView::QuadTree;
 	PortfolioEvidenceView preparedEvidenceView = PortfolioEvidenceView::Count;
 	std::uint32_t evidenceFrame = 0;
@@ -114,17 +103,14 @@ private:
 	bool SaveMapData(const std::wstring& mapDataPath);
 	bool LoadMapData(const std::wstring& mapDataPath);
 	dx::MapDocument BuildDocument() const;
-	void ConfigureShowcaseAssets();
-	void ConfigureCinematicAnimations();
-	void UpdateShowcaseDebug();
-	void DrawShowcaseOverlay();
-	void RunShowcaseRoundTrip();
+
+	void SetEvidenceView(PortfolioEvidenceView view);
 	void UpdateEvidenceDebug(bool force = false);
 	void DrawEvidenceInspector();
 	void DrawEvidenceDetails(PortfolioEvidenceView view);
 	void DrawNodeMiniMap(PortfolioEvidenceView view);
 	void ApplyEvidenceCameraPreset();
-	void SetEvidenceView(PortfolioEvidenceView view);
+	void ClearEvidenceDebug();
 
 public:
 	void Init() override;
@@ -133,8 +119,7 @@ public:
 	void Render() override;
 
 	bool IsReady() const { return ready; }
-	explicit Terrain(std::wstring initialMapPath = L"",
-		PortfolioShowcaseMode mode = PortfolioShowcaseMode::None);
+	Terrain();
 	~Terrain();
 };
 

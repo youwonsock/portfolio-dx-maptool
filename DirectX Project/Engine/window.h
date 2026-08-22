@@ -16,11 +16,11 @@ protected:
 	DWORD dwWindowHeight;							
 private:
 	void SetRegisterClassWindow(HINSTANCE hInstance); 
-	void SetWindow(const WCHAR* title, DWORD width, DWORD height, bool visible);
+	void SetWindow(const WCHAR* title, DWORD width, DWORD height);
 public:
 	virtual LRESULT MessageHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 	void CreateClientWindow(HINSTANCE hInstance, const WCHAR* title, DWORD width = 800,
-		DWORD height = 600, bool visible = true);
+		DWORD height = 600);
 public:
 	Window();
 	virtual ~Window() {};

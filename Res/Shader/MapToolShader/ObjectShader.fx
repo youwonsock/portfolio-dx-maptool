@@ -120,11 +120,13 @@ MeshOutput VS_Animation(VertexModel input)
 
 float4 PS(MeshOutput input) : SV_TARGET
 {
-    float4 map = NormalMap.Sample(LinearSampler, input.uv);
-    float2 normalXY = map.rg * 2.0f - 1.0f;
-    float3 tangentSpaceNormal = EnableNormalMapping
-        ? float3(normalXY, sqrt(saturate(1.0f - dot(normalXY, normalXY))))
-        : float3(0.0f, 0.0f, 1.0f);
+    float3 tangentSpaceNormal = float3(0.0f, 0.0f, 1.0f);
+    if (EnableNormalMapping && HasNormalMap)
+    {
+        float2 normalXY = NormalMap.Sample(LinearSampler, input.uv).rg * 2.0f - 1.0f;
+        tangentSpaceNormal = float3(normalXY,
+            sqrt(saturate(1.0f - dot(normalXY, normalXY))));
+    }
     float4 albedo = DiffuseMap.Sample(LinearSampler, input.uv);
 
     float4 color = albedo * ComputeLight(tangentSpaceNormal, input.uv, input.eye, input.lightDir) *

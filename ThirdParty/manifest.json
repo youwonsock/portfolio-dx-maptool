@@ -1,0 +1,1306 @@
+{
+  "schemaVersion": 1,
+  "description": "Offline x64 Windows dependency bundle. PDB files and vcpkg package-manager metadata are intentionally excluded.",
+  "toolchain": {
+    "architecture": "x64",
+    "msvc": "14.44.35207",
+    "debugRuntime": "/MDd",
+    "releaseRuntime": "/MD"
+  },
+  "packages": [
+    {
+      "name": "assimp",
+      "version": "6.0.4",
+      "linkage": "dynamic",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/assimp.txt"
+    },
+    {
+      "name": "directxtex",
+      "version": "2026-05-07",
+      "linkage": "dynamic; CLI tools included",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/directxtex.txt"
+    },
+    {
+      "name": "directxmath",
+      "version": "2026-06-12",
+      "linkage": "header-only",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/directxmath.txt"
+    },
+    {
+      "name": "effects11",
+      "version": "11.29",
+      "linkage": "static only",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/effects11.txt"
+    },
+    {
+      "name": "jhasse-poly2tri",
+      "version": "2023-12-27#2",
+      "linkage": "dynamic",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/jhasse-poly2tri.txt"
+    },
+    {
+      "name": "kubazip",
+      "version": "0.3.14",
+      "linkage": "dynamic",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/kubazip.txt"
+    },
+    {
+      "name": "minizip",
+      "version": "1.3.2",
+      "linkage": "dynamic",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/minizip.txt"
+    },
+    {
+      "name": "polyclipping",
+      "version": "6.4.2#13",
+      "linkage": "static only",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/polyclipping.txt"
+    },
+    {
+      "name": "pugixml",
+      "version": "1.16",
+      "linkage": "dynamic",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/pugixml.txt"
+    },
+    {
+      "name": "rapidjson",
+      "version": "2025-02-26",
+      "linkage": "header-only",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/rapidjson.txt"
+    },
+    {
+      "name": "stb",
+      "version": "2024-07-29#1",
+      "linkage": "header-only",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/stb.txt"
+    },
+    {
+      "name": "utfcpp",
+      "version": "4.1.1",
+      "linkage": "header-only",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/utfcpp.txt"
+    },
+    {
+      "name": "zlib",
+      "version": "1.3.2#2",
+      "linkage": "dynamic",
+      "provenance": "vcpkg x64-windows package build",
+      "licenseFile": "licenses/zlib.txt"
+    }
+  ],
+  "runtimeClosures": {
+    "assimp": [
+      "assimp-vc143-mt.dll",
+      "poly2tri.dll",
+      "minizip.dll",
+      "z.dll",
+      "kubazip.dll",
+      "pugixml.dll"
+    ],
+    "assimpDebug": [
+      "assimp-vc143-mtd.dll",
+      "poly2tri.dll",
+      "minizipd.dll",
+      "zd.dll",
+      "kubazip.dll",
+      "pugixml.dll"
+    ],
+    "directxtex": [
+      "DirectXTex.dll"
+    ]
+  },
+  "files": [
+    {
+      "path": "include/DirectXCollision.h",
+      "sha256": "57024179c5e050c423c58ad128242f39bb06fc54d4e72c54eedad567bb2719f2",
+      "bytes": 18112
+    },
+    {
+      "path": "include/rapidjson/fwd.h",
+      "sha256": "107d783b3fa7a9c2470b734f56ca15e620f6106fd47dc8f4efdd441f75395284",
+      "bytes": 4013
+    },
+    {
+      "path": "include/rapidjson/istreamwrapper.h",
+      "sha256": "662d18f16a26caec242c214c75b92394462f1e7dc10b786a61e1bf2f7e33e827",
+      "bytes": 4061
+    },
+    {
+      "path": "include/rapidjson/memorybuffer.h",
+      "sha256": "6890c9bde0a0edf28406b3f5757333a578ef83e97f3ca488c3c0762eea1501af",
+      "bytes": 2539
+    },
+    {
+      "path": "include/rapidjson/memorystream.h",
+      "sha256": "a7bf789978c6d7dda7bb93c0c9555b7d53b3177cbf34c3998c7e18068a3723f5",
+      "bytes": 2646
+    },
+    {
+      "path": "include/rapidjson/ostreamwrapper.h",
+      "sha256": "645eb8da79e36fcf0beb315a8ea336c6bd1a4db2003318b1ca68f17a167b27e6",
+      "bytes": 2310
+    },
+    {
+      "path": "include/rapidjson/pointer.h",
+      "sha256": "927a2809fc88c4a0910294430e252cb72d8fdb015bd063e793d4a22ec31eaff0",
+      "bytes": 63770
+    },
+    {
+      "path": "include/rapidjson/prettywriter.h",
+      "sha256": "75adaed0efd180955a44cd5322fb20f5f1b15b5ed40998fe88c50fc2ecd2c64f",
+      "bytes": 10518
+    },
+    {
+      "path": "include/rapidjson/rapidjson.h",
+      "sha256": "c2ba9c671f6aae7737831ec17d9bc791f11ddae3cb9188c9f3bbae2f072c714c",
+      "bytes": 25607
+    },
+    {
+      "path": "include/rapidjson/reader.h",
+      "sha256": "43cd0f9afc832c7011518f4d779022e6c3609df7918e854006252b3b24b30f87",
+      "bytes": 94366
+    },
+    {
+      "path": "include/rapidjson/schema.h",
+      "sha256": "9092172876e50b714a9051e296409db4aefde8b482a2dadc1b610d94ef2cbf72",
+      "bytes": 147074
+    },
+    {
+      "path": "include/rapidjson/stream.h",
+      "sha256": "a3708a941a130a5679d2302368169852e5c4ca5f54758ea0e94caf61615c8ae0",
+      "bytes": 6732
+    },
+    {
+      "path": "include/rapidjson/stringbuffer.h",
+      "sha256": "4788a86bc76a2880bdefa1765b366bda2303b62c1b8de1aabb4940fe37722b88",
+      "bytes": 3972
+    },
+    {
+      "path": "include/rapidjson/uri.h",
+      "sha256": "53d200ad6eae23399fab31687c50511b3a14cd32c0a36900151f34ea0bf4cde9",
+      "bytes": 19752
+    },
+    {
+      "path": "include/rapidjson/writer.h",
+      "sha256": "0bac1e1cb55726baeca7e3c3cc35108b66e870e8e9881d5d51ba801a65af9e45",
+      "bytes": 27462
+    },
+    {
+      "path": "include/rapidjson/error/en.h",
+      "sha256": "3cc7a00f9252b1183f3a108a9c7ceed59e408cd7b5a04f4c202a66a84a0fb578",
+      "bytes": 13025
+    },
+    {
+      "path": "include/rapidjson/error/error.h",
+      "sha256": "648743428973469227f6b419f80a979809c33bb8d66c409c8f3775f4f7381121",
+      "bytes": 13353
+    },
+    {
+      "path": "include/rapidjson/internal/biginteger.h",
+      "sha256": "f6fe43899a4ab84a94415ea08cfb6d3d72a9d86ab3158dcdfd8e78e57f8f0c20",
+      "bytes": 9292
+    },
+    {
+      "path": "include/rapidjson/internal/clzll.h",
+      "sha256": "4ca3e63eaae4c67b049e8a6cbb532182e1d9c9023b7d992c556fcab0c2f4c045",
+      "bytes": 2045
+    },
+    {
+      "path": "include/rapidjson/internal/diyfp.h",
+      "sha256": "b1c63c28dec8f82f7fdc2a39193d7a09a4c30343c3f008f060adc70e710e0a32",
+      "bytes": 11580
+    },
+    {
+      "path": "include/rapidjson/internal/dtoa.h",
+      "sha256": "73bdbedab68a0647156c918a7c879b7b0f13b88e2de2145c05fd7c65c8970cc5",
+      "bytes": 8473
+    },
+    {
+      "path": "include/rapidjson/internal/ieee754.h",
+      "sha256": "00757a3dc2aad5b90d915f9c49b378026dc612d49a7f057106d72b1ebd1a0105",
+      "bytes": 2973
+    },
+    {
+      "path": "include/rapidjson/internal/itoa.h",
+      "sha256": "a0f965f33b11ce112b7bf2fbdeaf5338fca174e33f9f47608ccdd6d8559f3871",
+      "bytes": 10110
+    },
+    {
+      "path": "include/rapidjson/internal/meta.h",
+      "sha256": "5fcbfd72da1732926e4d0be2a1d79dce892f98d7b66879f818c57583a82505d3",
+      "bytes": 6620
+    },
+    {
+      "path": "include/rapidjson/internal/pow10.h",
+      "sha256": "74cd5ef251a854565a36abe49521be4d8ed17a76e3d27231fd119fb9374a9364",
+      "bytes": 3574
+    },
+    {
+      "path": "include/rapidjson/internal/regex.h",
+      "sha256": "160f64375368b70e6611d704413432a1a3d6b582f6fbba6f01ddd07bbda94372",
+      "bytes": 26120
+    },
+    {
+      "path": "include/rapidjson/filewritestream.h",
+      "sha256": "b16d4cbb8618e1b2bf58d91632f4a31a1fb2e4938b4cded365d723487792f0a5",
+      "bytes": 3125
+    },
+    {
+      "path": "include/rapidjson/filereadstream.h",
+      "sha256": "d3d2aa0540471f4e58987f2184067e7cdf229363648ebf81af43c7e659bf2a40",
+      "bytes": 2980
+    },
+    {
+      "path": "include/rapidjson/encodings.h",
+      "sha256": "e14aaf9b77325443cb9a0ad6c234b52a88df55bf7e353d79bb87cc362b149531",
+      "bytes": 29297
+    },
+    {
+      "path": "include/rapidjson/encodedstream.h",
+      "sha256": "394710616961270b0e4033c03a22b2e5b411958dc07eb4495ba36131648e3558",
+      "bytes": 10660
+    },
+    {
+      "path": "include/assimp/XmlParser.h",
+      "sha256": "f80700a520bd369ae11786d2c9ee60a1ec37f0192144c9ae10bf097d3051c631",
+      "bytes": 19827
+    },
+    {
+      "path": "include/assimp/XMLTools.h",
+      "sha256": "959d13b0d2043276efa892f8514c15163c0c3dc2666a762e1d15c6d2a2d2af51",
+      "bytes": 2972
+    },
+    {
+      "path": "include/assimp/ZipArchiveIOSystem.h",
+      "sha256": "8d95d6ab08f959744f18cc7c0fdb28fd55a790bc465627d5ee5bf6fab24497ec",
+      "bytes": 3961
+    },
+    {
+      "path": "include/assimp/Compiler/poppack1.h",
+      "sha256": "0dccb098bbdd32dfcd67a0029d9f48133a38586b91c314b9045366028721537b",
+      "bytes": 793
+    },
+    {
+      "path": "include/assimp/Compiler/pstdint.h",
+      "sha256": "8f4e3372247dea3e4839accdb97cd677a4fe48e8a62c9a1a81b50640b168c54d",
+      "bytes": 31051
+    },
+    {
+      "path": "include/assimp/Compiler/pushpack1.h",
+      "sha256": "d8df458c394c3afa149403914e03c86dcb6e1dca1af4d366b52541f61d0dd116",
+      "bytes": 1211
+    },
+    {
+      "path": "include/Effects11/d3dx11effect.h",
+      "sha256": "7b403b2a8bef283d02d621e76da49d761e61b781ddcb022b219ed02517df5a3a",
+      "bytes": 55662
+    },
+    {
+      "path": "include/kubazip/zip/zip.h",
+      "sha256": "a843e4c3504e12f17178874712c35e427dc81e2d7d3b6f44f61bd01bb464ffbe",
+      "bytes": 25221
+    },
+    {
+      "path": "include/minizip/crypt.h",
+      "sha256": "03f9f73d2fda547427e702d250a2208c56b02f880a63ab2f1da7fc84a6637415",
+      "bytes": 4751
+    },
+    {
+      "path": "include/minizip/ints.h",
+      "sha256": "4397ab032db87bcdcb4eacd01886c2a75166a09cf2b99a1739ebce3c811f581a",
+      "bytes": 1602
+    },
+    {
+      "path": "include/minizip/ioapi.h",
+      "sha256": "0311a8d1869dc58acbee0a1c93bb679a38d3ee97d1f0a5b3c3c6d7868746e10e",
+      "bytes": 6723
+    },
+    {
+      "path": "include/minizip/mztools.h",
+      "sha256": "6f82c52279e8f79165f4446be652e5741a49992ac58632470335aa34c564072a",
+      "bytes": 708
+    },
+    {
+      "path": "include/rapidjson/internal/stack.h",
+      "sha256": "1bc01f4623d7b4ed6e890220fa9753375c0f0fb87c8a84f41cd7eecf38a38cd2",
+      "bytes": 7163
+    },
+    {
+      "path": "include/minizip/unzip.h",
+      "sha256": "38cfbb7dde443d46e7fd320c5c52bc38477b4fc0e08c550b15026a98295eb69d",
+      "bytes": 16712
+    },
+    {
+      "path": "include/poly2tri/poly2tri.h",
+      "sha256": "3d0b0b07971b8cfacf41e16f3bdb0651d4c2d1a461a68d7f380ec40812ee4226",
+      "bytes": 1686
+    },
+    {
+      "path": "include/poly2tri/common/dll_symbol.h",
+      "sha256": "feb28ce717fbbbe4b84915aeea204be706a092bd0ce3071615e33bd353efeb4b",
+      "bytes": 2262
+    },
+    {
+      "path": "include/poly2tri/common/shapes.h",
+      "sha256": "a421f8615971f43314111de0cc9ffd49b16d61755ed91e49ecec6432b735f797",
+      "bytes": 7863
+    },
+    {
+      "path": "include/poly2tri/common/utils.h",
+      "sha256": "8e92d9d48b82d09c9cf3983e885eb7f3e261104146e298988bcb1f8ed87faddb",
+      "bytes": 3754
+    },
+    {
+      "path": "include/poly2tri/sweep/advancing_front.h",
+      "sha256": "2e87053804a0087d52187f1cd1df77c2d4013c73909925b02022545127616119",
+      "bytes": 2869
+    },
+    {
+      "path": "include/poly2tri/sweep/cdt.h",
+      "sha256": "2a8b5b3a7ff1556dee5c4ac2fa7a68545627feae114eec39fe813febf1e71563",
+      "bytes": 2623
+    },
+    {
+      "path": "include/poly2tri/sweep/sweep_context.h",
+      "sha256": "533f1875519c4603af618ec2708b1b6381ec2f3aca6dec09478b897ee7240f8f",
+      "bytes": 4124
+    },
+    {
+      "path": "include/poly2tri/sweep/sweep.h",
+      "sha256": "74fe7fe7e0668ec753293a6738596c823c6157da2392849e28d01cc2fcef5492",
+      "bytes": 8814
+    },
+    {
+      "path": "include/polyclipping/clipper.hpp",
+      "sha256": "734eba9dc9d399089b2b467017074bd24728a1b9e64c7429e827806ed10e54cc",
+      "bytes": 15423
+    },
+    {
+      "path": "include/rapidjson/allocators.h",
+      "sha256": "ee030597b2a6bff53f1a6b7d449e093aa5db8bed510f38ea2d943f63dbeb5aca",
+      "bytes": 22604
+    },
+    {
+      "path": "include/rapidjson/cursorstreamwrapper.h",
+      "sha256": "9e619d9a57c2fdf51e89e422668d6fe3065cf227a66261ac2519f1870398fe39",
+      "bytes": 2260
+    },
+    {
+      "path": "include/rapidjson/document.h",
+      "sha256": "a91f6362f11813709bf7a9810ec4886c75b7e3415c732052f79a8e656606dc52",
+      "bytes": 133832
+    },
+    {
+      "path": "include/minizip/zip.h",
+      "sha256": "a58c41ad517c7042fd294af01917a2bacc1f9645756a7a36f8ca7978337a67ad",
+      "bytes": 15699
+    },
+    {
+      "path": "include/assimp/Vertex.h",
+      "sha256": "c1a0590c457badc5b234e1b5746abb6af670e5283fa2abad67343421da5df351",
+      "bytes": 11282
+    },
+    {
+      "path": "include/rapidjson/internal/strfunc.h",
+      "sha256": "75805e1a7420e8055b28cf759d49082608993f13bf589fa514ba7dd27d304b8b",
+      "bytes": 2726
+    },
+    {
+      "path": "include/rapidjson/internal/swap.h",
+      "sha256": "72acfabebd33f44869e7724603e57744da33337998b32443b66eaba58d2bbbfd",
+      "bytes": 1398
+    },
+    {
+      "path": "runtime/x64-debug/minizipd.dll",
+      "sha256": "adb59a381eea7832aac47f2521d5c52f45c5f83c70483da30b9060781ca35de2",
+      "bytes": 131584
+    },
+    {
+      "path": "runtime/x64-debug/poly2tri.dll",
+      "sha256": "72a9579f186d4096fd10d4d46347e434355f2f2e3ea5e76cf880dd3fbb2dc77b",
+      "bytes": 197632
+    },
+    {
+      "path": "runtime/x64-debug/pugixml.dll",
+      "sha256": "033303b4f872a92b546680b5ee1d45847a77e860b59ced8cd9cc2639359221d6",
+      "bytes": 541696
+    },
+    {
+      "path": "runtime/x64-debug/zd.dll",
+      "sha256": "2f13283490595b5a0ccc99cf689c848920b7d597883b9eef466a334b49e1f533",
+      "bytes": 214016
+    },
+    {
+      "path": "runtime/x64-release/assimp-vc143-mt.dll",
+      "sha256": "5c5507d501957bf6dffc7a921bfbb50301dbb4f7499c9fa10fd3c65dc8e59e2d",
+      "bytes": 5499904
+    },
+    {
+      "path": "runtime/x64-release/DirectXTex.dll",
+      "sha256": "ab1e35233f2c5c191687ef422beeeec80bb94bc03fbaf9262f81e30770d4725a",
+      "bytes": 866816
+    },
+    {
+      "path": "runtime/x64-release/kubazip.dll",
+      "sha256": "d66dfcf82e7b439410595325b224bb9e89da9313c71c01338477d4184c656048",
+      "bytes": 80384
+    },
+    {
+      "path": "runtime/x64-release/minizip.dll",
+      "sha256": "418755608fd2a2b74ac43bc97961229ffd8209ecb84ef890e97e074ce63c7580",
+      "bytes": 50176
+    },
+    {
+      "path": "runtime/x64-release/poly2tri.dll",
+      "sha256": "f1432ac007c9c2dd4c65c3298c7f0a84d79719d8fa4a7792be105a9b864e5755",
+      "bytes": 43008
+    },
+    {
+      "path": "runtime/x64-release/pugixml.dll",
+      "sha256": "e0d0f94edace302e973e23f16bcbafbb59a4265f2dcc782c3fc008ba35f7aea1",
+      "bytes": 204288
+    },
+    {
+      "path": "runtime/x64-release/z.dll",
+      "sha256": "09ac5765f9178334498d275e57e3cfc7c909a83f5c5258c6528998b8792b4a3b",
+      "bytes": 91136
+    },
+    {
+      "path": "tools/directxtex/texadiag.exe",
+      "sha256": "411c303c98ba73e4423376f717ac139347dd749bf80a7fc1a22368ab1088ff56",
+      "bytes": 310096
+    },
+    {
+      "path": "tools/directxtex/texassemble.exe",
+      "sha256": "324721a80cf954eccfd888a6c587f6602146f043a01d0181af25884c549e8f46",
+      "bytes": 327504
+    },
+    {
+      "path": "tools/directxtex/texconv.exe",
+      "sha256": "dcfdec10244e02cf5037fba089c55fb7e1326b1c8181742d77d15fa5cb5eef06",
+      "bytes": 966480
+    },
+    {
+      "path": "licenses/assimp.txt",
+      "sha256": "21195d410708b82757d3e34c3a40c427f6e59339da862e9480d4fcdc79b7a1bd",
+      "bytes": 3791
+    },
+    {
+      "path": "licenses/directxmath.txt",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "bytes": 1141
+    },
+    {
+      "path": "licenses/directxtex.txt",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "bytes": 1141
+    },
+    {
+      "path": "licenses/effects11.txt",
+      "sha256": "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383",
+      "bytes": 1141
+    },
+    {
+      "path": "licenses/jhasse-poly2tri.txt",
+      "sha256": "578790e1377a270831ede8c64d7c92d411b6e5a55ce32fbb84a35b376af25ee0",
+      "bytes": 1489
+    },
+    {
+      "path": "licenses/kubazip.txt",
+      "sha256": "6c1643ab0353b42030e903654fdb3845570b741da5ffafcaf9d305e8ec79a4a0",
+      "bytes": 1064
+    },
+    {
+      "path": "licenses/minizip.txt",
+      "sha256": "8a3aa14b12f22fa91a6cc84b39d76298dc28ea577fb6bbcf0ebe94e4eda77d1d",
+      "bytes": 2788
+    },
+    {
+      "path": "licenses/polyclipping.txt",
+      "sha256": "e3cc0380cc5eb9aedf5a7616fe9fde3710891bced21fd6a20a19194ccd4c1c88",
+      "bytes": 1397
+    },
+    {
+      "path": "licenses/pugixml.txt",
+      "sha256": "90974fbb120e966b452654eaae3ba6ee55f3647db3b28918a7649733ee99da97",
+      "bytes": 1079
+    },
+    {
+      "path": "licenses/rapidjson.txt",
+      "sha256": "a140e5d46fe734a1c78f1a3c3ef207871dd75648be71fdda8e309b23ab8b1f32",
+      "bytes": 5152
+    },
+    {
+      "path": "licenses/stb.txt",
+      "sha256": "bebfe904b14301657e4e5d655c811d51fd31b97c455b9cc2d8600d6bac6cff63",
+      "bytes": 2510
+    },
+    {
+      "path": "runtime/x64-debug/kubazip.dll",
+      "sha256": "dc413a5cef41f19ab06e2248aa5f684930efe0a46a5bd3e8fedd06c31b7cea9f",
+      "bytes": 296960
+    },
+    {
+      "path": "runtime/x64-debug/DirectXTex.dll",
+      "sha256": "c192b332c9850798471b46939050ed93d8b9d8f7dc1456a9fc8c7889d35083e8",
+      "bytes": 1442304
+    },
+    {
+      "path": "runtime/x64-debug/assimp-vc143-mtd.dll",
+      "sha256": "2f1ebbf53ac5419ee6c75cbdbf91b88262461a59498bf404ce00c7b90495fd45",
+      "bytes": 19858432
+    },
+    {
+      "path": "lib/x64-release/z.lib",
+      "sha256": "ae6dcf8141856a2c873a7a84849139ffed63751d84f2eb09820ea907d06960ba",
+      "bytes": 18236
+    },
+    {
+      "path": "include/rapidjson/msinttypes/inttypes.h",
+      "sha256": "78ee41fd99bcbe59ca93f6a870a83c0a90f4b179af571f6e684f2600491bbae7",
+      "bytes": 8372
+    },
+    {
+      "path": "include/rapidjson/msinttypes/stdint.h",
+      "sha256": "bf2d1bc4885bc1e0720ec9af8f399477c7e105ae1e70e2863c31a8123cae1c17",
+      "bytes": 9386
+    },
+    {
+      "path": "include/utf8cpp/utf8.h",
+      "sha256": "e92f4cff6d49c4a5935b1302bba283fde734ab951e6f8c4ca4008e9c9e6cf5e9",
+      "bytes": 1988
+    },
+    {
+      "path": "include/utf8cpp/utf8/checked.h",
+      "sha256": "3f10825bb7699fbe7f6ffc128dfa3ddc58c7fb46de8973b9c6aaf0568b018569",
+      "bytes": 12957
+    },
+    {
+      "path": "include/utf8cpp/utf8/core.h",
+      "sha256": "4c0b472af28d1f32f63256e0905f11eb2e044cf88fbaa1e1002e52c3596afe56",
+      "bytes": 21264
+    },
+    {
+      "path": "include/utf8cpp/utf8/cpp11.h",
+      "sha256": "91e4e2afcb41720ab02e23273ee88d202a4781640ae5efbc5d92df67b2dc8ae0",
+      "bytes": 2398
+    },
+    {
+      "path": "include/utf8cpp/utf8/cpp17.h",
+      "sha256": "3751ec383aadf92750393856055dd78e3e2f2b07fc71570d0642035f849b8504",
+      "bytes": 3182
+    },
+    {
+      "path": "include/utf8cpp/utf8/cpp20.h",
+      "sha256": "39c568de98b36717052731fe1de2a7b10d19fef56e9a3afc1b882860527aa25c",
+      "bytes": 4015
+    },
+    {
+      "path": "include/utf8cpp/utf8/unchecked.h",
+      "sha256": "fbcd523c9e73ab5a80b59b2de0510748f84be964e6624606ee365b08e6016e89",
+      "bytes": 11061
+    },
+    {
+      "path": "lib/x64-debug/assimp-vc143-mtd.lib",
+      "sha256": "40c47caf04bb855fd82d803e89acaa21afc144a56623f123c625c8331001e7d8",
+      "bytes": 412434
+    },
+    {
+      "path": "lib/x64-debug/DirectXTex.lib",
+      "sha256": "0176fdfb4b4f18733d7ae5afa3116dbbd25110d50e22b9df9637c2bc49c29df6",
+      "bytes": 89004
+    },
+    {
+      "path": "lib/x64-debug/Effects11.lib",
+      "sha256": "546b1c5d86c231efaf210dc9bf1247e73c0e767288455a1ff27cdd7d5ef44224",
+      "bytes": 10150374
+    },
+    {
+      "path": "include/rapidjson/internal/strtod.h",
+      "sha256": "bb4045b6484549988ceabd307eabf4e4dd5b7740c876a81c21bed9fb83de8c2d",
+      "bytes": 9046
+    },
+    {
+      "path": "lib/x64-debug/kubazip.lib",
+      "sha256": "224dcf005c8b7ec4e5c3b3a2417a8590b0084839a8f8293b4bb66efdbf079c6e",
+      "bytes": 10704
+    },
+    {
+      "path": "lib/x64-debug/poly2tri.lib",
+      "sha256": "8dd4bc957f564761b3ab353ab6ce4f511b5460ae382ff6187f8b4751512aad18",
+      "bytes": 25304
+    },
+    {
+      "path": "lib/x64-debug/polyclipping.lib",
+      "sha256": "22619fea5c057d650ea7b3e3a5217cbd9952374dce8ed195def1441ec34d256d",
+      "bytes": 2635110
+    },
+    {
+      "path": "lib/x64-debug/pugixml.lib",
+      "sha256": "9b3274a7a04b8e6422e61376b309d9aa5cbf7c24aedaecad5620e70c10ab3108",
+      "bytes": 155844
+    },
+    {
+      "path": "lib/x64-debug/zd.lib",
+      "sha256": "eefe609387125ca45bf0a71b86b40548798be17ecce6e08f3325873878dddfc5",
+      "bytes": 18336
+    },
+    {
+      "path": "lib/x64-release/assimp-vc143-mt.lib",
+      "sha256": "f8a3e4275a38b3dc5bd76e4e73d7f0970cbc6caad97208f0c0e69627ee798e01",
+      "bytes": 411444
+    },
+    {
+      "path": "lib/x64-release/DirectXTex.lib",
+      "sha256": "0176fdfb4b4f18733d7ae5afa3116dbbd25110d50e22b9df9637c2bc49c29df6",
+      "bytes": 89004
+    },
+    {
+      "path": "lib/x64-release/Effects11.lib",
+      "sha256": "e0e0fda1ba1fc14efda728100e6e5dccf77edaa8cd609a8d7dbad720a9445c1a",
+      "bytes": 7417022
+    },
+    {
+      "path": "lib/x64-release/kubazip.lib",
+      "sha256": "224dcf005c8b7ec4e5c3b3a2417a8590b0084839a8f8293b4bb66efdbf079c6e",
+      "bytes": 10704
+    },
+    {
+      "path": "lib/x64-release/minizip.lib",
+      "sha256": "5d56ecd59366e4c1e7e027027a7ce7cc7bdaab804c21ef5d297d38573bdb1050",
+      "bytes": 16266
+    },
+    {
+      "path": "lib/x64-release/poly2tri.lib",
+      "sha256": "8dd4bc957f564761b3ab353ab6ce4f511b5460ae382ff6187f8b4751512aad18",
+      "bytes": 25304
+    },
+    {
+      "path": "lib/x64-release/polyclipping.lib",
+      "sha256": "f9e81f89c13116dfa9b0d90dea7a2ee1c1f22b13d1591b1b9dce5710975b8028",
+      "bytes": 2468082
+    },
+    {
+      "path": "lib/x64-release/pugixml.lib",
+      "sha256": "9b3274a7a04b8e6422e61376b309d9aa5cbf7c24aedaecad5620e70c10ab3108",
+      "bytes": 155844
+    },
+    {
+      "path": "lib/x64-debug/minizipd.lib",
+      "sha256": "41d05ae3d4d8ff2427827e4425a41f116a98fb8bbc650b1ee4a91b6349ca2eb6",
+      "bytes": 16356
+    },
+    {
+      "path": "include/assimp/version.h",
+      "sha256": "acf8cff2201ff18698f6ac6fce5d4e75bbe5b05a7549c4ad26b659c3903835fd",
+      "bytes": 4680
+    },
+    {
+      "path": "include/assimp/vector3.inl",
+      "sha256": "ca13f4cfb47336b9ef0114caa5ab24505f472fb5f6f1524f21ab1b4b0c8cd53c",
+      "bytes": 11774
+    },
+    {
+      "path": "include/assimp/vector3.h",
+      "sha256": "3be5f244959b281830c3f71460be233f46c9e99d4d08e9a23e0e351a3ab7b911",
+      "bytes": 5489
+    },
+    {
+      "path": "include/stb_tilemap_editor.h",
+      "sha256": "7d5588ab73cb6449f97a6f48e9b3903a98bb43c2f83b7a1170a43399c0929cae",
+      "bytes": 146564
+    },
+    {
+      "path": "include/stb_truetype.h",
+      "sha256": "ecd30b05e0dd4fea3a13c26810dd9e1992dc379049482c393d5a19e6b5090aab",
+      "bytes": 199192
+    },
+    {
+      "path": "include/stb_vorbis.c",
+      "sha256": "4c7cb2ff1f7011e9d67950446b7eb9ca044f2e464d76bfbb0b84dd2e23e65636",
+      "bytes": 192790
+    },
+    {
+      "path": "include/stb_voxel_render.h",
+      "sha256": "c9a88c2d1d525076a7b47fd594adba78fccd0942282570b3a20ef11dc261f207",
+      "bytes": 161156
+    },
+    {
+      "path": "include/zconf.h",
+      "sha256": "1c791583488f5f5af507cb798c41e2cd86325ea3f7adddf6408d0da42be3d089",
+      "bytes": 17564
+    },
+    {
+      "path": "include/zlib.h",
+      "sha256": "818667d6ab6a37fe7469cb06a7f0cb2c2cb2f2c948a03e5accf1a4a74bf3020a",
+      "bytes": 103848
+    },
+    {
+      "path": "include/assimp/aabb.h",
+      "sha256": "9f1a81ec889c7d5f695df68bc348b2bc0edf632aceefc59e1bda6828dc78a203",
+      "bytes": 2563
+    },
+    {
+      "path": "include/assimp/ai_assert.h",
+      "sha256": "256a3c2ea09cf0ce6d03e191cb683bb285c6a357d7cbb6aad4ac9286e1a0eed8",
+      "bytes": 2728
+    },
+    {
+      "path": "include/assimp/anim.h",
+      "sha256": "c838d3d4c3e1f4a4c8b28be9965f5531434ca2cff5e6376d853199d6301853e8",
+      "bytes": 18439
+    },
+    {
+      "path": "include/assimp/AssertHandler.h",
+      "sha256": "24fc90178d0c2fb1eb9b46a35046aab7543183f20737da8d694c7d52dea4cad4",
+      "bytes": 3434
+    },
+    {
+      "path": "include/assimp/Base64.hpp",
+      "sha256": "c6a6517c3d94ec0a5961bef915e9351272b624790f0c0f74d2801a9c2217e3b8",
+      "bytes": 3660
+    },
+    {
+      "path": "include/assimp/BaseImporter.h",
+      "sha256": "8a96d79a939ef1783de3c6bcbead081091789dfc5b2d88fd6140619029eb1937",
+      "bytes": 16884
+    },
+    {
+      "path": "include/assimp/Bitmap.h",
+      "sha256": "c09f3f7488dbaed0683119032a580a6693b81fe438a218b59c238b871187d34b",
+      "bytes": 4258
+    },
+    {
+      "path": "include/assimp/BlobIOSystem.h",
+      "sha256": "4e2396da21644a50fa6ace665ea8a14500560b226d1a44fa1eec35b479ce9f32",
+      "bytes": 10016
+    },
+    {
+      "path": "include/assimp/ByteSwapper.h",
+      "sha256": "5034e6ed2ca88aae91adc21acbfb4335477914923cea22bd7de029748cf64fa6",
+      "bytes": 8961
+    },
+    {
+      "path": "include/assimp/camera.h",
+      "sha256": "c9253356fa8dea7f30fd762d8a24c7fbfd77711b8b1125710d7e07f23e37ae4d",
+      "bytes": 8109
+    },
+    {
+      "path": "include/assimp/cexport.h",
+      "sha256": "20cd4cd2d065e0cd5673f4dda80e0b5e45801e1ff331d1c08b6389706455fa1f",
+      "bytes": 12845
+    },
+    {
+      "path": "include/assimp/cfileio.h",
+      "sha256": "4c59c60e70ee6f721961d75004611675fd3af3c3a39619fa7e93115b27b1af27",
+      "bytes": 4649
+    },
+    {
+      "path": "include/assimp/cimport.h",
+      "sha256": "a943006ca6f24bd3d8e498db3adec9bd8fa89ea9823c01dfb8d3672f3ff75dbd",
+      "bytes": 49831
+    },
+    {
+      "path": "include/assimp/ColladaMetaData.h",
+      "sha256": "5a7d76482c9aad8c6c4e5291feae328dc5dda22421944e940644a66abc517a43",
+      "bytes": 2038
+    },
+    {
+      "path": "include/assimp/color4.h",
+      "sha256": "3d4a75a6374fdebea60aa384dc7b267ac170bcf1d645ec39a0533a499741523e",
+      "bytes": 3524
+    },
+    {
+      "path": "include/assimp/color4.inl",
+      "sha256": "a846e369bed6153a3ffc1377ffe170850244443981af39267f2ca1e372cd5648",
+      "bytes": 9022
+    },
+    {
+      "path": "include/assimp/commonMetaData.h",
+      "sha256": "c1a4caea2b50dbfb2da775aa47741532b5497cf4d59e43b62dbc60f877005bfb",
+      "bytes": 2817
+    },
+    {
+      "path": "include/assimp/config.h",
+      "sha256": "d25f35c56c87b25cc19b5238b55efba4d2376b712cd9bb8f96b22198e98a1298",
+      "bytes": 51265
+    },
+    {
+      "path": "include/assimp/CreateAnimMesh.h",
+      "sha256": "d26f54521aef7a89f15e39f5bc8377b1653500082640a4b5a83760bc223754a2",
+      "bytes": 2944
+    },
+    {
+      "path": "include/stb_textedit.h",
+      "sha256": "7af0ded9e07ee2dcd1dab9e1413f59ac66d0a4f7bdaa39b4aaaca08cf691d0f3",
+      "bytes": 54016
+    },
+    {
+      "path": "include/stb_sprintf.h",
+      "sha256": "e0b8c56e1084602290b9a17ef59f429b5293deb8cb9d8b0f20a14abc39b56520",
+      "bytes": 58223
+    },
+    {
+      "path": "include/stb_rect_pack.h",
+      "sha256": "6388366a30de57c1b4c29b6eed4ed1c7d758fc1443d2dd95cfce943370bb3aa1",
+      "bytes": 20199
+    },
+    {
+      "path": "include/stb_perlin.h",
+      "sha256": "17e688447a02776fe667e0b6a5d1155bf85c827a83f787ae2d44f57699274960",
+      "bytes": 17918
+    },
+    {
+      "path": "include/DirectXCollision.inl",
+      "sha256": "a67dc6a2ff69f47d5e1e8612df0d79f575c7dd0e115c574c435cb40320a44c57",
+      "bytes": 200089
+    },
+    {
+      "path": "include/DirectXColors.h",
+      "sha256": "ab3c008ce73863986e0498d412df14ef43be13d2259aaa8bad0f8479f3bc8709",
+      "bytes": 28688
+    },
+    {
+      "path": "include/DirectXMath.h",
+      "sha256": "72bb679d4074b12b151f131ba2b984dd66306a8a74ea48eb0a4d9df8666f8b7d",
+      "bytes": 133739
+    },
+    {
+      "path": "include/DirectXMathConvert.inl",
+      "sha256": "8c3e5d3be914c5e05354776920c35741bb75a8d7bd5d35c26cd792b79942f793",
+      "bytes": 82613
+    },
+    {
+      "path": "include/DirectXMathMatrix.inl",
+      "sha256": "f4efbe5061806bfaabd5f22d4f69cce5f65c0fd42d4221c65cf092bcfaf33439",
+      "bytes": 122200
+    },
+    {
+      "path": "include/DirectXMathMisc.inl",
+      "sha256": "972d2d34da86f2383bc0426455e06466509fb1f7cb5e77fa8a5e5a436d8c5192",
+      "bytes": 82442
+    },
+    {
+      "path": "include/DirectXMathVector.inl",
+      "sha256": "7fb28b06016ac1ec85c5be26e2cdc382f4302604652e85924eaa3b7af7d3256a",
+      "bytes": 550316
+    },
+    {
+      "path": "include/DirectXPackedVector.h",
+      "sha256": "97dd0d0f96cfb94ce9e52174585badb2c0586a3a52b03a70cf905af9755f53a0",
+      "bytes": 51516
+    },
+    {
+      "path": "include/DirectXPackedVector.inl",
+      "sha256": "c6a77d29bc62d782c547c6953c60c972d81f9563a90be08e900b198e7176df48",
+      "bytes": 172164
+    },
+    {
+      "path": "include/DirectXTex.h",
+      "sha256": "464a94b92edd495b9211bc0f5de3de3399eff2e22c3370df9e9ac358da35a31d",
+      "bytes": 54324
+    },
+    {
+      "path": "include/DirectXTex.inl",
+      "sha256": "766eb2e9e5602ff8290a36b05437f784426f4a5f152d41a6ae67f2957ea32455",
+      "bytes": 11097
+    },
+    {
+      "path": "include/pugiconfig.hpp",
+      "sha256": "e6c51fbc9a765608bd214ea47d229d3bbd6b650036cdffc94b96b498c202495c",
+      "bytes": 3060
+    },
+    {
+      "path": "include/assimp/DefaultIOStream.h",
+      "sha256": "5f1adb15953421906fe9ffee352515171038f7a7b2877013c6cdaa2b3092608f",
+      "bytes": 4850
+    },
+    {
+      "path": "include/pugixml.hpp",
+      "sha256": "0b7c94701df3d50981ffafe57f177c77b940e347c6e5d01073e4161f61299212",
+      "bytes": 57223
+    },
+    {
+      "path": "include/stb_connected_components.h",
+      "sha256": "b325ac3476822fc836f2452d8db39775b1aa63ff474e8cbc1487224717af6dc9",
+      "bytes": 37299
+    },
+    {
+      "path": "include/stb_divide.h",
+      "sha256": "46358dedcc0f49324a602f796b13f24e00fa0e512046354ee69511997401af6c",
+      "bytes": 14507
+    },
+    {
+      "path": "include/stb_ds.h",
+      "sha256": "3ef6d369f0ee324e60326160b7721b83bb52e123d4276322e993676555d0efdd",
+      "bytes": 69015
+    },
+    {
+      "path": "include/stb_dxt.h",
+      "sha256": "807667ef98e0fd749cdb65cca0c2d980bc148109d2fed6f1873c81ae0f449933",
+      "bytes": 28319
+    },
+    {
+      "path": "include/stb_easy_font.h",
+      "sha256": "7b48b52a316477766c0a7a096b33a29bcbd847b6fab4fabd32bb3fdb7cea1a60",
+      "bytes": 12813
+    },
+    {
+      "path": "include/stb_herringbone_wang_tile.h",
+      "sha256": "36b92b60ab4af29ccdef25543ea715418245d1e8e263afaaa4121c2b09f78375",
+      "bytes": 43167
+    },
+    {
+      "path": "include/stb_hexwave.h",
+      "sha256": "cfa1c654413ba0331ef146ec7d2c722786afd956e2a8c4e28ca61243178db567",
+      "bytes": 27473
+    },
+    {
+      "path": "include/stb_image_resize2.h",
+      "sha256": "9a1725e3b303393be2324cf38456d03a8f7dd93317e15007df365492650354b2",
+      "bytes": 449612
+    },
+    {
+      "path": "include/stb_image_write.h",
+      "sha256": "cbd5f0ad7a9cf4468affb36354a1d2338034f2c12473cf1a8e32053cb6914a05",
+      "bytes": 71221
+    },
+    {
+      "path": "include/stb_image.h",
+      "sha256": "594c2fe35d49488b4382dbfaec8f98366defca819d916ac95becf3e75f4200b3",
+      "bytes": 283010
+    },
+    {
+      "path": "include/stb_include.h",
+      "sha256": "f845943b15d16db23afd9febfed173787838dadb2aba2578ad3cc6185c37830d",
+      "bytes": 9186
+    },
+    {
+      "path": "include/stb_leakcheck.h",
+      "sha256": "e1e3b52a948f6135d9a672c4d87929f65991faf13e8b1fc1a012a06af9431219",
+      "bytes": 7149
+    },
+    {
+      "path": "include/stb_c_lexer.h",
+      "sha256": "67aaa197e58d876ae6f7529ea5461d3af05a4bd1ad6ad03ddd28185a958dd91d",
+      "bytes": 34718
+    },
+    {
+      "path": "include/assimp/DefaultIOSystem.h",
+      "sha256": "bdd9ba4067b4b530933c792dee4f72d262532363776f1f3be394ebc4fbd2581e",
+      "bytes": 3727
+    },
+    {
+      "path": "include/assimp/DefaultLogger.hpp",
+      "sha256": "cec4bfa6b7bb6929daaea337cda4f350b16b48e1c02cdc3012b23e33c068402b",
+      "bytes": 8352
+    },
+    {
+      "path": "include/assimp/defs.h",
+      "sha256": "ed6202768aea35061d5e78feced9c1bcdfc0362b213f70d102a4959fdbb501e9",
+      "bytes": 11560
+    },
+    {
+      "path": "include/assimp/postprocess.h",
+      "sha256": "253a805a5d8d9c9e69228d759d0af7fdb41480c2d59579f75a7f12f53cbb8dbb",
+      "bytes": 33714
+    },
+    {
+      "path": "include/assimp/Profiler.h",
+      "sha256": "811577ad8488b4c6acbaa131481e15160cb30e1b5139690d24e824844ac88216",
+      "bytes": 3400
+    },
+    {
+      "path": "include/assimp/ProgressHandler.hpp",
+      "sha256": "aafa48eb2af1568604cea9ae2568fcddf6d6584a0286d2aabe8529d92c746837",
+      "bytes": 5830
+    },
+    {
+      "path": "include/assimp/qnan.h",
+      "sha256": "822338a13123f0389df296c408b251658dd3c495aeae6c143045b9496631bf2d",
+      "bytes": 5859
+    },
+    {
+      "path": "include/assimp/quaternion.h",
+      "sha256": "05973fbc8c31f198a22900c35030c9f865e002af554028a425dc4ac226b64c92",
+      "bytes": 4792
+    },
+    {
+      "path": "include/assimp/quaternion.inl",
+      "sha256": "7509a7f4ea6a1b004c949d64e768356eae3417fb53264b61a23e80b5dc97e79a",
+      "bytes": 11897
+    },
+    {
+      "path": "include/assimp/RemoveComments.h",
+      "sha256": "ac6a9b13c4c769a0ec3bba74ecdddf7faf036d22e76657d4524893b99781e9cf",
+      "bytes": 3630
+    },
+    {
+      "path": "include/assimp/scene.h",
+      "sha256": "0e2c55e31299e56d604610d6ce937511dd58a05872b00d6ef09a31a36397ae1c",
+      "bytes": 17564
+    },
+    {
+      "path": "include/assimp/SceneCombiner.h",
+      "sha256": "bd805d65e80a63c3a3c158a310c5a136164ae1660b7467868c4c39e850924d14",
+      "bytes": 14669
+    },
+    {
+      "path": "include/assimp/SGSpatialSort.h",
+      "sha256": "e7c77ca295cf056cbd4519bdca425cfbf61f24726cf50c58ba5b28afa9e956cb",
+      "bytes": 5850
+    },
+    {
+      "path": "include/assimp/SkeletonMeshBuilder.h",
+      "sha256": "682553c81abb766316a9018143e96440194020428f34239fc5786c2e87afe2e6",
+      "bytes": 4356
+    },
+    {
+      "path": "include/assimp/SmallVector.h",
+      "sha256": "6d90935d7b51098d12d64eb50431da60853976dd1dbb0fe82cdc9015266650f5",
+      "bytes": 5015
+    },
+    {
+      "path": "include/assimp/pbrmaterial.h",
+      "sha256": "9b0f61cdab275aa863e97c9cbb0b5585d3411e69f7df99e5f1469ecc2900aadd",
+      "bytes": 4147
+    },
+    {
+      "path": "include/assimp/SmoothingGroups.h",
+      "sha256": "941852b5247866317ac7f6fc89d8ffee6d45bfa0ba35b51b042900ace9c36880",
+      "bytes": 3869
+    },
+    {
+      "path": "include/assimp/SpatialSort.h",
+      "sha256": "01661cf1796fee1584df6ed5f7d392685a634433c9a5466e951a270ac1909763",
+      "bytes": 8777
+    },
+    {
+      "path": "include/assimp/StandardShapes.h",
+      "sha256": "037bae610ac03e9cb910f910376d4431835e0e3be9718f989fd0de63867d7152",
+      "bytes": 6843
+    },
+    {
+      "path": "include/assimp/StreamReader.h",
+      "sha256": "f0abfa8568c85ab7a09a9b03285e1161ca91020e5b85b9421fe088b84f17bbed",
+      "bytes": 12507
+    },
+    {
+      "path": "include/assimp/StreamWriter.h",
+      "sha256": "6d0db1445ed6f84f108cc263065508ef28978118b18e37c462a0cb49480d820b",
+      "bytes": 10201
+    },
+    {
+      "path": "include/assimp/StringComparison.h",
+      "sha256": "9db271a7cb0fc6f066b9648c5707791c2c8f9bc0806039edb658b98e8d51c9ac",
+      "bytes": 6867
+    },
+    {
+      "path": "include/assimp/StringUtils.h",
+      "sha256": "97f67d434ba4187a3d7aab576fb541e552305f1ff08a52f0678268d53b69f63c",
+      "bytes": 11041
+    },
+    {
+      "path": "include/assimp/Subdivision.h",
+      "sha256": "fdadf59a067841a4ce813cfa7f0fb6ce93987320eafaaa2b5508d536347e8ebc",
+      "bytes": 4887
+    },
+    {
+      "path": "include/assimp/texture.h",
+      "sha256": "83ece1d04ba4f1472b0be8f237e26891c5a15641b4e07614176767cd85148de3",
+      "bytes": 8032
+    },
+    {
+      "path": "include/assimp/TinyFormatter.h",
+      "sha256": "53cedbdcd2337d0e8d4a7002decced6025011cc7db5e04d040e5c120267c9f5b",
+      "bytes": 6243
+    },
+    {
+      "path": "include/assimp/types.h",
+      "sha256": "c77c9db123faa25be4090cd9d763882fdea4bfd20a32214dcb3d1da409205f67",
+      "bytes": 17283
+    },
+    {
+      "path": "include/assimp/vector2.h",
+      "sha256": "70574fdc6ea57b3773cb1addcc6b118b29abaeab7d48ff1c5b31c0dd55f7e378",
+      "bytes": 3391
+    },
+    {
+      "path": "include/assimp/vector2.inl",
+      "sha256": "19f9fa63a1e1cf8ed1c6bd16f20f028cbcc091f7cdea1daa4da3fd211482d146",
+      "bytes": 8065
+    },
+    {
+      "path": "include/assimp/SmoothingGroups.inl",
+      "sha256": "7a1a202f6f4e541cc8df34c689b48328d2e24f9246f92a6dec42d6cd2b71b661",
+      "bytes": 5249
+    },
+    {
+      "path": "licenses/utfcpp.txt",
+      "sha256": "c9bff75738922193e67fa726fa225535870d2aa1059f91452c411736284ad566",
+      "bytes": 1338
+    },
+    {
+      "path": "include/assimp/ParsingUtils.h",
+      "sha256": "04be1eacdd510018dfb6508e179486e6c2f296412a01154a789c451792b8f5d6",
+      "bytes": 12506
+    },
+    {
+      "path": "include/assimp/NullLogger.hpp",
+      "sha256": "2a69de5f4ccd7e45c287a9fda9881242cee9e3a8a67e6fe7117144cee1a1d9cc",
+      "bytes": 3507
+    },
+    {
+      "path": "include/assimp/Exceptional.h",
+      "sha256": "ffa280caef6ac42df5a69e42f7dd0a564c26604a88f0484a1580e1e35ddb0a78",
+      "bytes": 7419
+    },
+    {
+      "path": "include/assimp/Exporter.hpp",
+      "sha256": "e4124e6854a23a5d4c4efa794c6bbc8916c8d8984cb4a9d07fdf0343db71869e",
+      "bytes": 23002
+    },
+    {
+      "path": "include/assimp/fast_atof.h",
+      "sha256": "b9b379c6f72b94d705e192e4f2f8a5b2cef739d776e44dc1ab71312d5a572b6f",
+      "bytes": 12328
+    },
+    {
+      "path": "include/assimp/GenericProperty.h",
+      "sha256": "074ed8683414405774645c999aacdaed3b35da49a0c209400bb3e030ae9113c5",
+      "bytes": 4465
+    },
+    {
+      "path": "include/assimp/GltfMaterial.h",
+      "sha256": "f39f0a025235dece61adb6890f6046a16b559cd6bea5905629447c86d0086cd7",
+      "bytes": 3210
+    },
+    {
+      "path": "include/assimp/Hash.h",
+      "sha256": "1932bb8600ba8e62a11a04fc3b80817e5b11294cd094bb3a77b97e8eab2e7126",
+      "bytes": 4190
+    },
+    {
+      "path": "include/assimp/Importer.hpp",
+      "sha256": "f836de598e046f72470dcf0e3b6be8f1c7a1e78841299fd3f39d2941552b58b0",
+      "bytes": 31476
+    },
+    {
+      "path": "include/assimp/importerdesc.h",
+      "sha256": "104213d1ac7936897c12d4f5ebbf687f130b0e6e1546a51cce70fea570cfd630",
+      "bytes": 6087
+    },
+    {
+      "path": "include/assimp/IOStream.hpp",
+      "sha256": "f7028ad4c8de374d542941fbba7fab993815d06c73c52fcb7d9c7e99a2f5999d",
+      "bytes": 4625
+    },
+    {
+      "path": "include/assimp/IOStreamBuffer.h",
+      "sha256": "6701937d1a3830f13746516daa5561e2d92b54950edfcc042f52e86b678e89bc",
+      "bytes": 9151
+    },
+    {
+      "path": "include/assimp/IOSystem.hpp",
+      "sha256": "fc30f18f24debabbce167a93c727e4971d74b80690d741de652956242f99f875",
+      "bytes": 11998
+    },
+    {
+      "path": "include/assimp/light.h",
+      "sha256": "aaf781fc0a3ca4e72bf14901bb6955b868233ad8694ce196a6b95d149d1a3dff",
+      "bytes": 9078
+    },
+    {
+      "path": "include/assimp/ObjMaterial.h",
+      "sha256": "d2ea8e915b1d5c55fa4e59f3c643391ffb34271bd4d638b745c5b1d501c170e9",
+      "bytes": 2953
+    },
+    {
+      "path": "include/assimp/LineSplitter.h",
+      "sha256": "bdc4939691af20d22fb93e02376c5bce71694500044e16197ffa696a5cc92899",
+      "bytes": 8952
+    },
+    {
+      "path": "include/assimp/Logger.hpp",
+      "sha256": "c30cf09c0e6efa5aac0575014ce01195ea603bb0b43011b0c6e17cf7c6fb8809",
+      "bytes": 11123
+    },
+    {
+      "path": "include/assimp/LogStream.hpp",
+      "sha256": "7ac29bcd83e71d54d492cf75270e4fc4b784e8317251dcc31500fe326b37a060",
+      "bytes": 3913
+    },
+    {
+      "path": "include/assimp/material.h",
+      "sha256": "2fc5f778520ae64c0f96523a41a6a589d4286e59602ce136e117327164f533b4",
+      "bytes": 62571
+    },
+    {
+      "path": "include/assimp/material.inl",
+      "sha256": "631748d13e2b3f54b79b47c07eacf1a31bbef6f7cc3e6c9ab0d3d82fc2d5450c",
+      "bytes": 15163
+    },
+    {
+      "path": "include/assimp/MathFunctions.h",
+      "sha256": "1e63a0c87396dc81918839213d7b5427324aa520c47edcdb8ae978ae764f7acd",
+      "bytes": 3206
+    },
+    {
+      "path": "include/assimp/matrix3x3.h",
+      "sha256": "5f243f861a8f47f4efc9002f29cd32d342f1c41dfeca0baadbb5c908531fc1fc",
+      "bytes": 6486
+    },
+    {
+      "path": "include/assimp/matrix3x3.inl",
+      "sha256": "6d52c56abe06391d5e40476ceb802d2df97306a533b949840915fcc7bc7cf943",
+      "bytes": 12924
+    },
+    {
+      "path": "include/assimp/matrix4x4.h",
+      "sha256": "f1a606462534f14575ec4d925d1b243a4937a0abdf1a5b25272c6e653c8acb6b",
+      "bytes": 11739
+    },
+    {
+      "path": "include/assimp/matrix4x4.inl",
+      "sha256": "e413f814c338840d27a4e2f2e531f6aeb20292321e35d0ba511f7a02efb679b7",
+      "bytes": 24318
+    },
+    {
+      "path": "include/assimp/MemoryIOWrapper.h",
+      "sha256": "5fdd145841df20bdf83b948b341d382e7ccf9a3efe2813e1569f9584fcd1e78c",
+      "bytes": 7946
+    },
+    {
+      "path": "include/assimp/mesh.h",
+      "sha256": "bedfc1177878b2f144145c1a12ac08735be620409581c01f4fe74939a93f8ecd",
+      "bytes": 38946
+    },
+    {
+      "path": "include/assimp/metadata.h",
+      "sha256": "d12514f9f8c0aa6e945a4e8b1eb67a863973ee368ca83652f6d4117ba4e83764",
+      "bytes": 18019
+    },
+    {
+      "path": "include/assimp/LogAux.h",
+      "sha256": "9b1435ba937ad44403f91265b1b9f7859c646bbd5122f258397014e1f3023024",
+      "bytes": 4078
+    },
+    {
+      "path": "licenses/zlib.txt",
+      "sha256": "e32ff4e00d9d94930537635291da39e7e612703334bf6fde8c7f1686fe8a45a2",
+      "bytes": 1002
+    }
+  ]
+}
