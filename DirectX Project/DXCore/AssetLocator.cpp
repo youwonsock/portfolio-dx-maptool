@@ -39,6 +39,7 @@ void AssetLocator::RegisterBuiltins()
 {
     Register({"ENV_FantasySky_01", "Textures/Environment/ENV_FantasySky_01.dds", {"grassenvmap1024"}});
     Register({"TEX_Checkerboard", "Textures/Fallback/TEX_Checkerboard.dds", {"checkerboard"}});
+    Register({"TEX_Terrain_Default", "Textures/Terrain/TEX_Terrain_Default.dds", {"terrain-default"}});
     Register({"SK_StoneGolem_01", "Models/SK_StoneGolem_01/SK_StoneGolem_01.asset.xml", {"StoneGolem", "Golem", "Manny"}});
 }
 

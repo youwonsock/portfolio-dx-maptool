@@ -22,6 +22,7 @@
 namespace
 {
 constexpr const char* CheckerboardAssetId = "TEX_Checkerboard";
+constexpr const char* DefaultTerrainAssetId = "TEX_Terrain_Default";
 
 std::filesystem::path ResolveStoredPath(const std::string& value,
 	const std::filesystem::path& mapPath = {})
@@ -309,6 +310,9 @@ void Terrain::PostUpdate()
 
 		ImGui::Dummy(ImVec2(0.0f, 10.0f));
 
+		if (mode == Mode::Mode_Splatting)
+			ShowDefaultTextureUI();
+
 		if (mode == Mode::Mode_Splatting || mode == Mode::Mode_Height)
 		{
 			ImGui::Text("Set Brush");
@@ -340,6 +344,62 @@ void Terrain::PostUpdate()
 		DrawEvidenceInspector();
 	else
 		ClearEvidenceDebug();
+}
+
+void Terrain::ShowDefaultTextureUI()
+{
+	ImGui::Separator();
+	ImGui::TextUnformatted("Default Terrain Texture");
+	if (texture)
+		ImGui::Image(texture->GetShaderResourceView().Get(), ImVec2(72.0f, 72.0f));
+	ImGui::SameLine();
+	ImGui::BeginGroup();
+	ImGui::TextUnformatted("Base layer below Texture 1-4");
+	ImGui::Text("Asset: %s", baseTextureAssetId.c_str());
+	if (ImGui::Button("Change default texture..."))
+	{
+		const auto textureRoot = dx::AssetLocator::Instance().Root() / L"Textures";
+		ImGuiFileDialog::Instance()->OpenDialog("TerrainDefaultTexture",
+			"Select default terrain texture",
+			"Image files (*.png *.gif *.jpg *.jpeg *.dds){.png,.gif,.jpg,.jpeg,.dds}",
+			textureRoot.string());
+	}
+	ImGui::EndGroup();
+
+	if (ImGuiFileDialog::Instance()->Display("TerrainDefaultTexture", ImGuiWindowFlags_NoCollapse,
+		FileDialogMinSize(), FileDialogMaxSize()))
+	{
+		if (ImGuiFileDialog::Instance()->IsOk())
+		{
+			const std::string selectedFileName = ImGuiFileDialog::Instance()->GetFilePathName();
+			if (!selectedFileName.empty())
+			{
+				const std::filesystem::path selected(selectedFileName);
+				auto replacement = std::make_shared<Texture>();
+				if (replacement->Load(selected.wstring()))
+				{
+					std::error_code error;
+					auto relative = std::filesystem::relative(
+						selected, dx::AssetLocator::Instance().Root(), error);
+					if (shader)
+						shader->GetSRV("DiffuseMap")->SetResource(nullptr);
+					retiredBaseTexture = std::move(texture);
+					texture = std::move(replacement);
+					baseTextureAssetId = error ? selected.generic_string() : relative.generic_string();
+					baseTexturePath = selected.wstring();
+					if (shader)
+						shader->GetSRV("DiffuseMap")->SetResource(texture->GetShaderResourceView().Get());
+					statusMessage = "Default terrain texture changed: " + baseTextureAssetId;
+				}
+				else
+				{
+					statusMessage = "Default terrain texture could not be loaded: " + selected.string();
+					ReportMapStatus(statusMessage);
+				}
+			}
+		}
+		ImGuiFileDialog::Instance()->Close();
+	}
 }
 
 void Terrain::Render()
@@ -414,7 +474,7 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 			mapDataDesc.devideTreeDepth < 0 ? 0 : mapDataDesc.devideTreeDepth);
 		document.settings.cellDistance = mapDataDesc.cellDistance;
 		document.settings.importHeightScale = mapDataDesc.heightScale;
-		document.baseTextureAssetId = CheckerboardAssetId;
+		document.baseTextureAssetId = DefaultTerrainAssetId;
 		document.splatTextureAssetIds = {
 			CheckerboardAssetId, CheckerboardAssetId, CheckerboardAssetId, CheckerboardAssetId};
 		const auto count = static_cast<size_t>(document.settings.width) * document.settings.height;
@@ -447,11 +507,20 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	cellDistance = document.settings.cellDistance;
 	heightScale = document.settings.importHeightScale;
 	baseTextureAssetId = document.baseTextureAssetId.empty()
-		? CheckerboardAssetId : document.baseTextureAssetId;
+		? DefaultTerrainAssetId : document.baseTextureAssetId;
 	currentMapPath = requestedPath.empty() ? std::filesystem::path{} : path;
 
 	baseTexturePath = ResolveStoredPath(baseTextureAssetId, path).wstring();
-	if (!std::filesystem::is_regular_file(baseTexturePath) && baseTextureAssetId != CheckerboardAssetId)
+	if (!std::filesystem::is_regular_file(baseTexturePath) && baseTextureAssetId != DefaultTerrainAssetId)
+	{
+		const auto defaultPath = ResolveStoredPath(DefaultTerrainAssetId, path);
+		if (std::filesystem::is_regular_file(defaultPath))
+		{
+			baseTextureAssetId = DefaultTerrainAssetId;
+			baseTexturePath = defaultPath.wstring();
+		}
+	}
+	if (!std::filesystem::is_regular_file(baseTexturePath))
 	{
 		baseTextureAssetId = CheckerboardAssetId;
 		baseTexturePath = ResolveStoredPath(baseTextureAssetId, path).wstring();
@@ -489,7 +558,8 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	faceCount = rowCellNum * colCellNum * 2u;
 
 	if (document.migratedFromV1)
-		splatting->Init(splattingDataPath, static_cast<int>(rowNum), static_cast<int>(colNum));
+		splatting->Init(splattingDataPath, static_cast<int>(rowNum), static_cast<int>(colNum),
+			document.migratedFromV1);
 	else if (!splatting->Init(static_cast<int>(rowNum), static_cast<int>(colNum),
 		document.splatTextureAssetIds, document.splatRgba))
 	{

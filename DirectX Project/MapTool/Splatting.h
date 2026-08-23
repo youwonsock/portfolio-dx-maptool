@@ -24,6 +24,10 @@ private:
 	std::shared_ptr<Texture> texture3 = nullptr;
 	std::shared_ptr<Texture> texture4 = nullptr;
 
+	// ImGui's draw list can still reference the old preview SRVs for the current
+	// frame, so keep the previous generation alive across a layer change.
+	std::array<std::shared_ptr<Texture>, 4> retiredLayerTextures{};
+
 	int rowNum = 0;
 	int colNum = 0;
 	std::array<std::string, 4> textureAssetIds{
@@ -34,6 +38,7 @@ private:
 	int tillingTexNum = 0;
 
 private:
+	void ClearTextureSRVs();
 	void SetSRV();
 	void LoadLayerTextures();
 	void UploadAlpha();
@@ -44,7 +49,7 @@ public:
 	void SaveAlphaTexture(std::wstring savePath);
 	void ShowUI();
 
-	void Init(std::wstring filePath, int rowNum, int colNum);
+	void Init(std::wstring filePath, int rowNum, int colNum, bool legacyBgraPreview = false);
 	bool Init(int rowNum, int colNum, const std::array<std::string, 4>& textureIds,
 		const std::vector<BYTE>& rgba);
 	bool SetRgba(const std::vector<BYTE>& rgba);
@@ -56,6 +61,6 @@ public:
 	}
 
 	void Save(std::wstring filePath, std::wstring alphaTexturePath);
-	void Load(std::wstring filePath);
+	void Load(std::wstring filePath, bool legacyBgraPreview = false);
 };
 

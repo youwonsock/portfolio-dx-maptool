@@ -1,4 +1,9 @@
 # asset-id|path-relative-to-Res|comma-separated aliases
 ENV_FantasySky_01|Textures/Environment/ENV_FantasySky_01.dds|grassenvmap1024
 TEX_Checkerboard|Textures/Fallback/TEX_Checkerboard.dds|checkerboard
+TEX_Terrain_Default|Textures/Terrain/TEX_Terrain_Default.dds|terrain-default
+TEX_Terrain_Grass|Textures/Terrain/TEX_Terrain_Grass.dds|terrain-grass
+TEX_Terrain_Dirt|Textures/Terrain/TEX_Terrain_Dirt.dds|terrain-dirt
+TEX_Terrain_Rock|Textures/Terrain/TEX_Terrain_Rock.dds|terrain-rock
+TEX_Terrain_Sand|Textures/Terrain/TEX_Terrain_Sand.dds|terrain-sand
 SK_StoneGolem_01|Models/SK_StoneGolem_01/SK_StoneGolem_01.asset.xml|StoneGolem,Golem

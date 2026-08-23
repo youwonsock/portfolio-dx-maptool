@@ -38,10 +38,12 @@ float4 PS(PNCTOutput input) : SV_TARGET
     float4 texColor3 = Texture3.Sample(LinearSampler, input.uv);
     float4 texColor4 = Texture4.Sample(LinearSampler, input.uv);
 	
-	result = lerp(baseColor, texColor1, alpha.r);
-    result = lerp(result, texColor2, alpha.g);
-    result = lerp(result, texColor3, alpha.b);
-    result = lerp(result, texColor4, alpha.a);
+	// Keep the visible layer priority identical to the Texture tab: 1 > 2 > 3 > 4.
+	// Apply the lower-priority layers first so Texture1 wins when channels overlap.
+	result = lerp(baseColor, texColor4, alpha.a);
+	result = lerp(result, texColor3, alpha.b);
+	result = lerp(result, texColor2, alpha.g);
+	result = lerp(result, texColor1, alpha.r);
 	
     float val = 0.28f + 0.72f * saturate(dot(normalize(input.normal), -normalize(GlobalLight.direction)));
     result = result * val * GlobalLight.diffuse;

@@ -38,7 +38,8 @@ private:
 	};
 	MapDataDesc mapDataDesc;
 	std::filesystem::path currentMapPath;
-	std::string baseTextureAssetId = "TEX_Checkerboard";
+	std::string baseTextureAssetId = "TEX_Terrain_Default";
+	std::shared_ptr<Texture> retiredBaseTexture;
 	std::string statusMessage;
 	bool ready = false;
 
@@ -111,6 +112,7 @@ private:
 	void DrawNodeMiniMap(PortfolioEvidenceView view);
 	void ApplyEvidenceCameraPreset();
 	void ClearEvidenceDebug();
+	void ShowDefaultTextureUI();
 
 public:
 	void Init() override;
