@@ -8,10 +8,15 @@
 
 namespace dx::assets
 {
+// Converts an arbitrary source name into the stable asset/clip identifier
+// format used by the runtime manifest.
+std::string MakeSafeIdentifier(std::string value, std::string fallback = "Asset");
+
 struct AnimationClipRequest
 {
     std::string name;
     std::filesystem::path sourceFile;
+    std::uint32_t sourceAnimationIndex = 0;
 };
 
 struct AssetImportRequest
@@ -21,6 +26,7 @@ struct AssetImportRequest
     std::vector<AnimationClipRequest> clips;
     std::filesystem::path outputRoot;
     std::vector<std::string> legacyAliases;
+    bool importEmbeddedAnimations = true;
 };
 
 enum class AssetImportError
@@ -30,8 +36,39 @@ enum class AssetImportError
     SourceNotFound,
     AssimpFailure,
     ValidationFailure,
+    UnsupportedContent,
+    IncompatibleSkeleton,
+    DuplicateClip,
     WriteFailure,
     CommitFailure,
+};
+
+struct FbxAnimationInfo
+{
+    std::uint32_t sourceIndex = 0;
+    std::string sourceName;
+    std::string suggestedClipName;
+};
+
+struct FbxInspectionResult
+{
+    AssetImportError error = AssetImportError::None;
+    std::string message;
+    std::uint32_t meshCount = 0;
+    std::vector<FbxAnimationInfo> animations;
+
+    [[nodiscard]] bool Ok() const noexcept { return error == AssetImportError::None; }
+    explicit operator bool() const noexcept { return Ok(); }
+};
+
+struct AnimationAppendRequest
+{
+    std::string assetId;
+    std::filesystem::path sourceFile;
+    std::filesystem::path outputRoot;
+    std::string clipName;
+    std::uint32_t sourceAnimationIndex = 0;
+    bool replaceExisting = false;
 };
 
 struct ImportedClipSummary
@@ -76,6 +113,8 @@ struct AssetImportResult
 class AssetPipeline
 {
 public:
+    FbxInspectionResult InspectFbx(const std::filesystem::path& sourceFile) const;
     AssetImportResult Import(const AssetImportRequest& request) const;
+    AssetImportResult AppendAnimation(const AnimationAppendRequest& request) const;
 };
 } // namespace dx::assets

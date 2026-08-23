@@ -7,6 +7,8 @@
 #include "DXCore/AssetLocator.h"
 #include "DXCore/BinaryIO.h"
 
+#include <shellapi.h>
+
 namespace
 {
 constexpr std::uint32_t MaximumSceneObjects = 1'000'000u;
@@ -81,6 +83,113 @@ void ObjectManager::ReadObjectModelNameList()
 	std::sort(objectModelNameList.begin(), objectModelNameList.end());
 }
 
+bool ObjectManager::ResolveModelDirectory(const std::string& modelName,
+	std::filesystem::path& modelDirectory, std::string& errorMessage) const
+{
+	const auto assetRoot = dx::AssetLocator::Instance().Root();
+	if (assetRoot.empty())
+	{
+		errorMessage = "asset root is not configured";
+		return false;
+	}
+
+	std::error_code error;
+	const auto modelsRoot = std::filesystem::weakly_canonical(assetRoot / L"Models", error);
+	if (error || !std::filesystem::is_directory(modelsRoot, error))
+	{
+		errorMessage = "model root directory is unavailable";
+		return false;
+	}
+
+	const std::wstring modelNameWide = Utils::StringToWString(modelName);
+	if (modelNameWide.empty())
+	{
+		errorMessage = "selected model name is invalid";
+		return false;
+	}
+
+	error.clear();
+	const auto candidate = std::filesystem::weakly_canonical(modelsRoot / modelNameWide, error);
+	if (error || !std::filesystem::is_directory(candidate, error))
+	{
+		errorMessage = "selected model directory does not exist";
+		return false;
+	}
+
+	if (candidate == modelsRoot || candidate.parent_path() != modelsRoot)
+	{
+		errorMessage = "selected model path is outside the model root";
+		return false;
+	}
+
+	modelDirectory = candidate;
+	return true;
+}
+
+bool ObjectManager::IsModelInUse(const std::filesystem::path& modelDirectory) const
+{
+	for (const auto& object : objectList)
+	{
+		if (!object || !object->GetModelRenderer())
+			continue;
+
+		const auto model = object->GetModelRenderer()->GetModel();
+		if (!model)
+			continue;
+
+		std::error_code error;
+		const auto modelPath = std::filesystem::weakly_canonical(
+			std::filesystem::path(model->GetPath()), error);
+		if (!error && modelPath.parent_path() == modelDirectory)
+			return true;
+
+		// Keep the check useful for legacy model paths that may not have a
+		// concrete file extension on disk.
+		if (model->GetName() == modelDirectory.filename().wstring())
+			return true;
+	}
+
+	return false;
+}
+
+bool ObjectManager::MoveModelToRecycleBin(const std::filesystem::path& modelDirectory,
+	std::string& errorMessage) const
+{
+	std::wstring source = modelDirectory.wstring();
+	source.push_back(L'\0');
+
+	SHFILEOPSTRUCTW operation{};
+	operation.wFunc = FO_DELETE;
+	operation.pFrom = source.c_str();
+	operation.fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_NOERRORUI | FOF_SILENT;
+
+	const int result = SHFileOperationW(&operation);
+	if (result != 0 || operation.fAnyOperationsAborted != FALSE)
+	{
+		errorMessage = "model directory could not be moved to the Recycle Bin (code " +
+			std::to_string(result) + ")";
+		return false;
+	}
+
+	return true;
+}
+
+bool ObjectManager::DeleteModelAsset(const std::string& modelName,
+	std::string& errorMessage) const
+{
+	std::filesystem::path modelDirectory;
+	if (!ResolveModelDirectory(modelName, modelDirectory, errorMessage))
+		return false;
+
+	if (IsModelInUse(modelDirectory))
+	{
+		errorMessage = "Cannot delete this model because it is used by the current scene.";
+		return false;
+	}
+
+	return MoveModelToRecycleBin(modelDirectory, errorMessage);
+}
+
 std::shared_ptr<Model> ObjectManager::LoadAssetModel(const std::string& requestedAssetId)
 {
 	auto& locator = dx::AssetLocator::Instance();
@@ -100,7 +209,7 @@ std::shared_ptr<Model> ObjectManager::LoadAssetModel(const std::string& requeste
 }
 
 bool ObjectManager::AddObject(const std::string& assetId, const dx::ObjectTransform& transform,
-	const std::wstring& requestedName)
+	const std::wstring& requestedName, const std::string& animationClip)
 {
 	const auto model = LoadAssetModel(assetId);
 	if (!model || !shader)
@@ -114,6 +223,9 @@ bool ObjectManager::AddObject(const std::string& assetId, const dx::ObjectTransf
 	object->AddComponent(std::make_shared<ModelRenderer>(shader));
 	object->GetModelRenderer()->SetModel(model);
 	object->GetModelRenderer()->SetPass(model->HasAnimation() ? 1 : 0);
+	if (!animationClip.empty() &&
+		!object->GetModelRenderer()->PlayAnimation(Utils::StringToWString(animationClip)))
+		ReportObjectError("animation clip '" + animationClip + "' was not found on '" + assetId + "'; first clip was used");
 	object->GetTransform()->SetWorldPosition(ToVector(transform.position));
 	object->GetTransform()->SetWorldRotation({
 		XMConvertToDegrees(transform.rotationRadians.x),
@@ -126,6 +238,44 @@ bool ObjectManager::AddObject(const std::string& assetId, const dx::ObjectTransf
 	objectList.push_back(object);
 	SceneManager::GetInstance().GetCurrentScene()->Add(object);
 	objectCount = static_cast<int>(objectList.size());
+	return true;
+}
+
+bool ObjectManager::ReloadModelAfterAnimationImport(const std::string& requestedAssetId,
+	std::string& errorMessage)
+{
+	auto& locator = dx::AssetLocator::Instance();
+	const std::string assetId = locator.CanonicalId(requestedAssetId);
+	std::filesystem::path source;
+	if (const auto resolved = locator.Resolve(assetId))
+		source = *resolved;
+	else
+	{
+		const auto modelName = Utils::StringToWString(assetId);
+		const auto folder = locator.Root() / L"Models" / modelName;
+		const auto descriptor = folder / (modelName + L".asset.xml");
+		source = std::filesystem::is_regular_file(descriptor) ? descriptor : folder / modelName;
+	}
+
+	const auto reloaded = ResourceManager::GetInstance().Reload<Model>(
+		Utils::StringToWString(assetId), source.wstring(), false);
+	if (!reloaded)
+	{
+		errorMessage = "runtime model reload failed for '" + assetId + "'";
+		return false;
+	}
+
+	for (const auto& object : objectList)
+	{
+		if (!object || !object->GetModelRenderer() || !object->GetModelRenderer()->GetModel())
+			continue;
+		const auto currentName = Utils::WStringToString(
+			object->GetModelRenderer()->GetModel()->GetName());
+		if (locator.CanonicalId(currentName) != assetId)
+			continue;
+		object->GetModelRenderer()->SetModel(reloaded);
+		object->GetModelRenderer()->SetPass(reloaded->HasAnimation() ? 1 : 0);
+	}
 	return true;
 }
 
@@ -162,7 +312,10 @@ void ObjectManager::ShowObjectUI()
 		{
 			const bool selected = selectedModelIdx == static_cast<int>(index);
 			if (ImGui::Selectable(objectModelNameList[index].c_str(), selected))
+			{
 				selectedModelIdx = static_cast<int>(index);
+				modelActionMessage.clear();
+			}
 			if (selected) ImGui::SetItemDefaultFocus();
 		}
 		ImGui::EndListBox();
@@ -174,21 +327,244 @@ void ObjectManager::ShowObjectUI()
 		ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose File",
 			"FBX files(*.fbx *.FBX){.fbx,.FBX}", sourceRoot.string());
 	}
+
+	ImGui::SameLine();
+	const bool hasSelectedModel = selectedModelIdx >= 0 &&
+		static_cast<size_t>(selectedModelIdx) < objectModelNameList.size();
+	ImGui::BeginDisabled(!hasSelectedModel);
+	if (ImGui::Button("Delete Model"))
+	{
+		pendingDeleteModelName = objectModelNameList[selectedModelIdx];
+		modelActionMessage.clear();
+		ImGui::OpenPopup("Delete Model");
+	}
+	ImGui::EndDisabled();
+
+	bool deletePopupOpen = false;
+	if (ImGui::BeginPopupModal("Delete Model", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		deletePopupOpen = true;
+		ImGui::Text("Delete model: %s", pendingDeleteModelName.c_str());
+		ImGui::TextWrapped("Delete this model and move all files to the Recycle Bin?");
+		ImGui::TextWrapped("Built-in models may not be available until restored.");
+
+		if (!modelActionMessage.empty())
+		{
+			ImGui::Spacing();
+			ImGui::TextWrapped("%s", modelActionMessage.c_str());
+		}
+
+		if (ImGui::Button("Delete", ImVec2(120.f, 0.f)))
+		{
+			std::string errorMessage;
+			if (DeleteModelAsset(pendingDeleteModelName, errorMessage))
+			{
+				ReadObjectModelNameList();
+				selectedModelIdx = -1;
+				modelActionMessage = "Model moved to the Recycle Bin.";
+				pendingDeleteModelName.clear();
+				ImGui::CloseCurrentPopup();
+			}
+			else
+			{
+				modelActionMessage = std::move(errorMessage);
+			}
+		}
+
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel", ImVec2(120.f, 0.f)))
+		{
+			pendingDeleteModelName.clear();
+			modelActionMessage.clear();
+			ImGui::CloseCurrentPopup();
+		}
+
+		ImGui::EndPopup();
+	}
+
+	if (!deletePopupOpen && !modelActionMessage.empty())
+		ImGui::TextWrapped("%s", modelActionMessage.c_str());
+	if (!animationImportMessage.empty() && pendingAnimationSource.empty())
+		ImGui::TextWrapped("%s", animationImportMessage.c_str());
+
 	if (ImGuiFileDialog::Instance()->Display("ChooseFileDlgKey"))
 	{
 		if (ImGuiFileDialog::Instance()->IsOk())
 		{
 			const std::filesystem::path sourcePath(ImGuiFileDialog::Instance()->GetFilePathName());
-			dx::assets::AssetImportRequest request;
-			request.assetId = sourcePath.stem().string();
-			request.meshFile = sourcePath;
-			request.outputRoot = dx::AssetLocator::Instance().Root();
 			dx::assets::AssetPipeline pipeline;
-			const auto result = pipeline.Import(request);
-			if (!result) ReportObjectError("asset import failed [" + request.assetId + "]: " + result.message);
-			ReadObjectModelNameList();
+			const auto inspection = pipeline.InspectFbx(sourcePath);
+			if (!inspection)
+			{
+				animationImportMessage = "FBX inspection failed: " + inspection.message;
+			}
+			else if (inspection.meshCount > 0)
+			{
+				dx::assets::AssetImportRequest request;
+				request.assetId = dx::assets::MakeSafeIdentifier(sourcePath.stem().string());
+				request.meshFile = sourcePath;
+				request.outputRoot = dx::AssetLocator::Instance().Root();
+				const auto result = pipeline.Import(request);
+				if (!result)
+					animationImportMessage = "asset import failed [" + request.assetId + "]: " + result.message;
+				else
+					animationImportMessage = "Model imported successfully.";
+				ReadObjectModelNameList();
+			}
+			else if (inspection.animations.empty())
+			{
+				animationImportMessage = "The selected FBX contains neither a mesh nor an animation.";
+			}
+			else
+			{
+				pendingAnimationSource = sourcePath;
+				pendingAnimationChoices = inspection.animations;
+				pendingAnimationChoiceIndex = 0;
+				pendingAnimationTargetIndex = hasSelectedModel ? selectedModelIdx :
+					(objectModelNameList.empty() ? -1 : 0);
+				pendingAnimationTargetModel = pendingAnimationTargetIndex >= 0 &&
+					static_cast<size_t>(pendingAnimationTargetIndex) < objectModelNameList.size()
+					? objectModelNameList[pendingAnimationTargetIndex] : std::string{};
+				pendingAnimationClipName = pendingAnimationChoices.front().suggestedClipName;
+				std::fill(pendingAnimationClipBuffer.begin(), pendingAnimationClipBuffer.end(), '\0');
+				strncpy_s(pendingAnimationClipBuffer.data(), pendingAnimationClipBuffer.size(),
+					pendingAnimationClipName.c_str(), _TRUNCATE);
+				pendingAnimationReplace = false;
+				animationImportMessage.clear();
+				ImGui::OpenPopup("Import Animation");
+			}
 		}
 		ImGuiFileDialog::Instance()->Close();
+	}
+
+	auto importPendingAnimation = [&](bool replaceExisting)
+	{
+		if (pendingAnimationTargetModel.empty() || pendingAnimationChoices.empty() ||
+			pendingAnimationChoiceIndex < 0 ||
+			static_cast<size_t>(pendingAnimationChoiceIndex) >= pendingAnimationChoices.size())
+		{
+			animationImportMessage = "Select a target model and source animation.";
+			return;
+		}
+
+		pendingAnimationClipName = pendingAnimationClipBuffer.data();
+		dx::assets::AnimationAppendRequest request;
+		request.assetId = pendingAnimationTargetModel;
+		request.sourceFile = pendingAnimationSource;
+		request.outputRoot = dx::AssetLocator::Instance().Root();
+		request.clipName = pendingAnimationClipName;
+		request.sourceAnimationIndex = pendingAnimationChoices[pendingAnimationChoiceIndex].sourceIndex;
+		request.replaceExisting = replaceExisting;
+
+		dx::assets::AssetPipeline pipeline;
+		const auto result = pipeline.AppendAnimation(request);
+		if (!result)
+		{
+			if (result.error == dx::assets::AssetImportError::DuplicateClip)
+			{
+				pendingAnimationReplace = true;
+				animationImportMessage = result.message + " Replace it?";
+			}
+			else
+			{
+				animationImportMessage = "animation import failed: " + result.message;
+			}
+			return;
+		}
+
+		std::string reloadError;
+		if (!ReloadModelAfterAnimationImport(request.assetId, reloadError))
+		{
+			animationImportMessage = "Animation imported, but live reload failed: " + reloadError;
+			ReadObjectModelNameList();
+			return;
+		}
+		animationImportMessage = "Animation imported successfully.";
+		ReadObjectModelNameList();
+		pendingAnimationReplace = false;
+		pendingAnimationSource.clear();
+		pendingAnimationChoices.clear();
+		ImGui::CloseCurrentPopup();
+	};
+
+	if (ImGui::BeginPopupModal("Import Animation", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+	{
+		ImGui::Text("Animation source: %s", pendingAnimationSource.filename().string().c_str());
+		if (ImGui::BeginCombo("Target model", pendingAnimationTargetModel.empty()
+			? "Select model" : pendingAnimationTargetModel.c_str()))
+		{
+			for (size_t index = 0; index < objectModelNameList.size(); ++index)
+			{
+				const bool selected = pendingAnimationTargetIndex == static_cast<int>(index);
+				if (ImGui::Selectable(objectModelNameList[index].c_str(), selected))
+				{
+					pendingAnimationTargetIndex = static_cast<int>(index);
+					pendingAnimationTargetModel = objectModelNameList[index];
+				}
+				if (selected) ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+
+		if (pendingAnimationChoices.size() > 1 &&
+			ImGui::BeginCombo("Source animation",
+				(pendingAnimationChoices[pendingAnimationChoiceIndex].sourceName.empty()
+					? pendingAnimationChoices[pendingAnimationChoiceIndex].suggestedClipName
+					: pendingAnimationChoices[pendingAnimationChoiceIndex].sourceName).c_str()))
+		{
+			for (size_t index = 0; index < pendingAnimationChoices.size(); ++index)
+			{
+				const bool selected = pendingAnimationChoiceIndex == static_cast<int>(index);
+				const auto label = pendingAnimationChoices[index].sourceName.empty()
+					? pendingAnimationChoices[index].suggestedClipName
+					: pendingAnimationChoices[index].sourceName;
+				if (ImGui::Selectable(label.c_str(), selected))
+				{
+					const auto previousSuggestedName = pendingAnimationChoices[pendingAnimationChoiceIndex].suggestedClipName;
+					const std::string currentClipName = pendingAnimationClipBuffer.data();
+					pendingAnimationChoiceIndex = static_cast<int>(index);
+					if (currentClipName.empty() || currentClipName == previousSuggestedName)
+					{
+						pendingAnimationClipName = pendingAnimationChoices[index].suggestedClipName;
+						strncpy_s(pendingAnimationClipBuffer.data(), pendingAnimationClipBuffer.size(),
+							pendingAnimationClipName.c_str(), _TRUNCATE);
+					}
+				}
+				if (selected) ImGui::SetItemDefaultFocus();
+			}
+			ImGui::EndCombo();
+		}
+
+		ImGui::InputText("Clip name", pendingAnimationClipBuffer.data(), pendingAnimationClipBuffer.size());
+		if (!animationImportMessage.empty())
+			ImGui::TextWrapped("%s", animationImportMessage.c_str());
+
+		if (!pendingAnimationReplace)
+		{
+			if (ImGui::Button("Import", ImVec2(120.f, 0.f)))
+				importPendingAnimation(false);
+		}
+		else
+		{
+			if (ImGui::Button("Replace", ImVec2(120.f, 0.f)))
+				importPendingAnimation(true);
+			ImGui::SameLine();
+			if (ImGui::Button("Cancel replacement", ImVec2(140.f, 0.f)))
+			{
+				pendingAnimationReplace = false;
+				animationImportMessage.clear();
+			}
+		}
+		ImGui::SameLine();
+		if (ImGui::Button("Cancel", ImVec2(120.f, 0.f)))
+		{
+			pendingAnimationReplace = false;
+			pendingAnimationSource.clear();
+			pendingAnimationChoices.clear();
+			animationImportMessage.clear();
+			ImGui::CloseCurrentPopup();
+		}
+		ImGui::EndPopup();
 	}
 }
 
@@ -203,6 +579,8 @@ std::vector<dx::MapObjectRecord> ObjectManager::ExportRecords() const
 		dx::MapObjectRecord record;
 		record.assetId = dx::AssetLocator::Instance().CanonicalId(
 			Utils::WStringToString(object->GetModelRenderer()->GetModel()->GetName()));
+		record.animationClip = Utils::WStringToString(
+			object->GetModelRenderer()->GetCurrentAnimationName());
 		const auto transform = object->GetTransform();
 		record.transform.position = ToFloat3(transform->GetWorldPosition());
 		const Vector3 rotationDegrees = transform->GetWorldRotation();
@@ -226,7 +604,7 @@ bool ObjectManager::ImportRecords(const std::vector<dx::MapObjectRecord>& record
 	nextObjectSerial = 0;
 	bool success = true;
 	for (const auto& record : records)
-		success = AddObject(record.assetId, record.transform) && success;
+		success = AddObject(record.assetId, record.transform, L"", record.animationClip) && success;
 	objectCount = static_cast<int>(objectList.size());
 	return success;
 }
@@ -301,6 +679,13 @@ void ObjectManager::ShowObjectPickingUI()
 {
 	if (selectedObjectIdx >= 0 && static_cast<size_t>(selectedObjectIdx) < objectList.size())
 		pickObject = objectList[selectedObjectIdx];
+	if (animationSelectionObject.lock() != pickObject)
+	{
+		animationSelectionObject = pickObject;
+		pendingObjectAnimationClip = pickObject && pickObject->GetModelRenderer()
+			? pickObject->GetModelRenderer()->GetCurrentAnimationName() : L"";
+	}
+
 	if (pickObject)
 	{
 		ImGui::Text("Object Position");
@@ -309,32 +694,83 @@ void ObjectManager::ShowObjectPickingUI()
 		Vector3 rotation = transform->GetLocalRotation();
 		Vector3 scale = transform->GetLocalScale();
 		int changed = 0;
-		ImGui::Text("Position");
-		changed += ImGui::InputFloat("Position X ##", &position.x);
-		changed += ImGui::InputFloat("Position Y ##", &position.y);
-		changed += ImGui::InputFloat("Position Z ##", &position.z);
-		ImGui::Text("Rotate");
-		changed += ImGui::InputFloat("Rotate X ##", &rotation.x);
-		changed += ImGui::InputFloat("Rotate Y ##", &rotation.y);
-		changed += ImGui::InputFloat("Rotate Z ##", &rotation.z);
-		ImGui::Text("Scale");
-		changed += ImGui::InputFloat("Scale X ##", &scale.x);
-		changed += ImGui::InputFloat("Scale Y ##", &scale.y);
-		changed += ImGui::InputFloat("Scale Z ##", &scale.z);
+		if (ImGui::BeginTable("ObjectTransformTable", 4,
+			ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_BordersInnerV))
+		{
+			ImGui::TableSetupColumn("Transform", ImGuiTableColumnFlags_WidthFixed, 90.0f);
+			ImGui::TableSetupColumn("X");
+			ImGui::TableSetupColumn("Y");
+			ImGui::TableSetupColumn("Z");
+			const auto drawRow = [&changed](const char* label, Vector3& value)
+			{
+				float* components[] = {&value.x, &value.y, &value.z};
+				ImGui::TableNextRow();
+				ImGui::TableSetColumnIndex(0);
+				ImGui::TextUnformatted(label);
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					ImGui::TableSetColumnIndex(axis + 1);
+					ImGui::PushItemWidth(-FLT_MIN);
+					const std::string id = "##" + std::string(label) + std::to_string(axis);
+					changed += ImGui::InputFloat(id.c_str(), components[axis]);
+					ImGui::PopItemWidth();
+				}
+			};
+			drawRow("Position", position);
+			drawRow("Rotation", rotation);
+			drawRow("Scale", scale);
+			ImGui::EndTable();
+		}
 		if (changed > 0)
 		{
 			transform->SetLocalPosition(position);
 			transform->SetLocalRotation(rotation);
 			transform->SetLocalScale(scale);
 		}
+
 		if (ImGui::Button("delete"))
 		{
 			const auto found = std::find(objectList.begin(), objectList.end(), pickObject);
 			if (found != objectList.end()) objectList.erase(found);
 			SceneManager::GetInstance().GetCurrentScene()->Remove(pickObject);
 			pickObject.reset();
+			animationSelectionObject.reset();
+			pendingObjectAnimationClip.clear();
 			objectCount = static_cast<int>(objectList.size());
 			selectedObjectIdx = objectList.empty() ? -1 : selectedObjectIdx % objectCount;
+		}
+
+		ImGui::Separator();
+		ImGui::Text("Available Animations");
+		const auto renderer = pickObject ? pickObject->GetModelRenderer() : nullptr;
+		const auto model = renderer ? renderer->GetModel() : nullptr;
+		if (model && model->GetAnimationCount() > 0)
+		{
+			if (!model->GetAnimationByName(pendingObjectAnimationClip))
+				pendingObjectAnimationClip = renderer->GetCurrentAnimationName();
+
+			if (ImGui::BeginListBox("##AvailableAnimations",
+				ImVec2(-FLT_MIN, 5 * ImGui::GetTextLineHeightWithSpacing())))
+			{
+				for (const auto& animation : model->GetAnimations())
+				{
+					if (!animation) continue;
+					const bool selected = pendingObjectAnimationClip == animation->name;
+					if (ImGui::Selectable(Utils::WStringToString(animation->name).c_str(), selected))
+						pendingObjectAnimationClip = animation->name;
+					if (selected) ImGui::SetItemDefaultFocus();
+				}
+				ImGui::EndListBox();
+			}
+
+			ImGui::BeginDisabled(pendingObjectAnimationClip.empty());
+			if (ImGui::Button("Apply"))
+				renderer->PlayAnimation(pendingObjectAnimationClip, true, 1.0f, true);
+			ImGui::EndDisabled();
+		}
+		else
+		{
+			ImGui::TextDisabled("No available animations");
 		}
 	}
 	else

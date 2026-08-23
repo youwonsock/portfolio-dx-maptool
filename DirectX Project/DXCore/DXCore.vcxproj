@@ -39,6 +39,8 @@
     <ClInclude Include="BinaryIO.h" />
     <ClInclude Include="FixedStep.h" />
     <ClInclude Include="MapDocument.h" />
+    <ClInclude Include="ModelAssetManifest.h" />
+    <ClInclude Include="..\Engine\tinyxml2.h" />
     <ClInclude Include="PickSelection.h" />
     <ClInclude Include="Presentation.h" />
     <ClInclude Include="TextureUpload.h" />
@@ -47,6 +49,8 @@
     <ClCompile Include="AssetLocator.cpp" />
     <ClCompile Include="BinaryIO.cpp" />
     <ClCompile Include="MapDocument.cpp" />
+    <ClCompile Include="ModelAssetManifest.cpp" />
+    <ClCompile Include="tinyxml2.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

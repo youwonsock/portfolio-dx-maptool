@@ -35,7 +35,6 @@ public:
 private:
 	void RenderMeshRenderer(std::vector<std::shared_ptr<GameObject>>& gameObjects);
 	void RenderModelRenderer(std::vector<std::shared_ptr<GameObject>>& gameObjects);
-	void RenderAnimRenderer(std::vector<std::shared_ptr<GameObject>>& gameObjects);
 
 	void AddData(InstanceID instanceID, InstancingData& data);
 

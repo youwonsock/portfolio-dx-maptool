@@ -424,36 +424,6 @@ void Shader::PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc)
 	instancedKeyframeEffectBuffer->SetConstantBuffer(instancedKeyframeBuffer->GetConstantBuffer().Get());
 }
 
-void Shader::PushTweenData(const TweenDesc& desc)
-{
-	if (tweenEffectBuffer == nullptr)
-	{
-		tweenBuffer = std::make_shared<ConstantBuffer<TweenDesc>>(Global::g_device, Global::g_immediateContext);
-		tweenBuffer->Create();
-		tweenEffectBuffer = GetConstantBuffer("TweenBuffer");
-	}
-
-	tweenDesc = desc;
-
-	tweenBuffer->CopyData(desc);
-	tweenEffectBuffer->SetConstantBuffer(tweenBuffer->GetConstantBuffer().Get());
-}
-
-void Shader::PushInstancedTweenData(const InstancedTweenDesc& desc)
-{
-	if (instancedTweenEffectBuffer == nullptr)
-	{
-		instancedTweenBuffer = std::make_shared<ConstantBuffer<InstancedTweenDesc>>(Global::g_device, Global::g_immediateContext);
-		instancedTweenBuffer->Create();
-		instancedTweenEffectBuffer = GetConstantBuffer("InstancedTweenBuffer");
-	}
-
-	instancedTweenDesc = desc;
-
-	instancedTweenBuffer->CopyData(desc);
-	instancedTweenEffectBuffer->SetConstantBuffer(instancedTweenBuffer->GetConstantBuffer().Get());
-}
-
 void Shader::PushShadowData(const ShadowDesc& desc)
 {
 	if (shadowEffectBuffer == nullptr)

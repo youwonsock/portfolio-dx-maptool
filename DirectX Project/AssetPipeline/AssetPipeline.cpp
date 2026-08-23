@@ -1,6 +1,7 @@
 #include "AssetPipeline.h"
 
 #include "DXCore/BinaryIO.h"
+#include "DXCore/ModelAssetManifest.h"
 
 #include <assimp/Importer.hpp>
 #include <assimp/material.h>
@@ -9,13 +10,17 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
+#include <cctype>
 #include <cstdint>
 #include <fstream>
 #include <limits>
 #include <map>
 #include <numeric>
 #include <sstream>
+#include <string_view>
+#include <optional>
 #include <unordered_map>
 #include <utility>
 
@@ -79,6 +84,7 @@ struct RuntimeBone
     std::int32_t index = -1;
     std::int32_t parent = -1;
     std::array<float, 16> transform{};
+    std::array<float, 16> bindLocal{};
     const aiNode* sourceNode = nullptr;
 };
 
@@ -122,6 +128,7 @@ struct ImportedModel
     float minimumNormalLength = (std::numeric_limits<float>::max)();
     float minimumTangentLength = (std::numeric_limits<float>::max)();
     float minimumWindingDot = (std::numeric_limits<float>::max)();
+    bool preferBindPoseForMissingChannels = false;
 };
 
 AssetImportResult Failure(AssetImportError error, std::string message)
@@ -145,6 +152,52 @@ bool IsSafeIdentifier(const std::string& value)
     return std::all_of(value.begin(), value.end(), [](unsigned char character) {
         return std::isalnum(character) || character == '_' || character == '-' || character == '.';
     });
+}
+
+std::string LowerAscii(std::string value)
+{
+    std::transform(value.begin(), value.end(), value.begin(), [](unsigned char character) {
+        return static_cast<char>(std::tolower(character));
+    });
+    return value;
+}
+
+std::string SanitizeIdentifier(std::string value, std::string fallback)
+{
+    std::string result;
+    result.reserve(value.size());
+    for (const unsigned char character : value)
+        if (std::isalnum(character) || character == '_' || character == '-' || character == '.')
+            result.push_back(static_cast<char>(character));
+
+    if (result.empty() || result == "." || result == "..")
+        result = std::move(fallback);
+    if (result.size() > 128)
+        result.resize(128);
+    return result;
+}
+
+std::string UniqueIdentifier(std::string candidate, const std::vector<std::string>& existing)
+{
+    candidate = SanitizeIdentifier(std::move(candidate), "Animation");
+    const auto isUsed = [&existing](const std::string& value) {
+        const auto lowered = LowerAscii(value);
+        return std::any_of(existing.begin(), existing.end(), [&lowered](const std::string& item) {
+            return LowerAscii(item) == lowered;
+        });
+    };
+    if (!isUsed(candidate))
+        return candidate;
+
+    for (std::uint32_t suffix = 2; suffix < 10'000; ++suffix)
+    {
+        const std::string suffixText = "_" + std::to_string(suffix);
+        const std::size_t baseLength = 128 > suffixText.size() ? 128 - suffixText.size() : 1;
+        std::string unique = candidate.substr(0, (std::min)(candidate.size(), baseLength)) + suffixText;
+        if (!isUsed(unique))
+            return unique;
+    }
+    return candidate.substr(0, 128);
 }
 
 std::string XmlEscape(const std::string& value)
@@ -175,6 +228,16 @@ std::array<float, 16> ToRuntimeMatrix(const aiMatrix4x4& matrix)
         matrix.a4, matrix.b4, matrix.c4, matrix.d4};
 }
 
+aiMatrix4x4 FromRuntimeMatrix(const std::array<float, 16>& matrix)
+{
+    aiMatrix4x4 result;
+    result.a1 = matrix[0]; result.b1 = matrix[1]; result.c1 = matrix[2]; result.d1 = matrix[3];
+    result.a2 = matrix[4]; result.b2 = matrix[5]; result.c2 = matrix[6]; result.d2 = matrix[7];
+    result.a3 = matrix[8]; result.b3 = matrix[9]; result.c3 = matrix[10]; result.d3 = matrix[11];
+    result.a4 = matrix[12]; result.b4 = matrix[13]; result.c4 = matrix[14]; result.d4 = matrix[15];
+    return result;
+}
+
 std::array<float, 16> MultiplyRuntimeMatrices(const std::array<float, 16>& left,
                                               const std::array<float, 16>& right)
 {
@@ -194,12 +257,160 @@ void CollectBones(const aiNode* node, std::int32_t parent, ImportedModel& model,
     bone.index = static_cast<std::int32_t>(model.bones.size());
     bone.parent = parent;
     bone.sourceNode = node;
+    bone.bindLocal = ToRuntimeMatrix(node->mTransformation);
     bone.transform = MultiplyRuntimeMatrices(ToRuntimeMatrix(node->mTransformation), parentTransform);
     model.boneByName[bone.name] = bone.index;
     model.bones.push_back(bone);
 
     for (unsigned int i = 0; i < node->mNumChildren; ++i)
         CollectBones(node->mChildren[i], bone.index, model, bone.transform);
+}
+
+bool ReadRuntimeSkeleton(const std::filesystem::path& meshPath, ImportedModel& model,
+                         std::string& error)
+{
+    dx::BinaryReader reader(meshPath);
+    if (!reader.IsOpen())
+    {
+        error = "runtime mesh could not be opened: " + meshPath.string();
+        return false;
+    }
+
+    std::uint32_t boneCount = 0;
+    if (!reader.Read(boneCount) || boneCount == 0 || boneCount > MaximumRuntimeBones)
+    {
+        error = "runtime mesh contains an invalid bone count";
+        return false;
+    }
+
+    model.bones.reserve(boneCount);
+    for (std::uint32_t index = 0; index < boneCount; ++index)
+    {
+        RuntimeBone bone;
+        std::string name;
+        if (!reader.Read(bone.index) || !reader.ReadString(name, 32u * 1024u) ||
+            !reader.Read(bone.parent) || !reader.Read(bone.transform))
+        {
+            error = "runtime mesh contains an invalid bone record";
+            return false;
+        }
+        if (bone.index != static_cast<std::int32_t>(index) || name.empty() ||
+            bone.parent < -1 || bone.parent >= static_cast<std::int32_t>(boneCount))
+        {
+            error = "runtime mesh bone indices are invalid";
+            return false;
+        }
+        bone.name = std::move(name);
+        if (!model.boneByName.emplace(bone.name, bone.index).second)
+        {
+            error = "runtime mesh contains duplicate bone names: " + bone.name;
+            return false;
+        }
+        model.bones.push_back(std::move(bone));
+    }
+
+    for (auto& bone : model.bones)
+    {
+        if (bone.parent < 0)
+        {
+            bone.bindLocal = bone.transform;
+            continue;
+        }
+
+        aiMatrix4x4 global = FromRuntimeMatrix(bone.transform);
+        aiMatrix4x4 inverseParent = FromRuntimeMatrix(model.bones[bone.parent].transform);
+        inverseParent.Inverse();
+        // Runtime globals are local * parent. After converting back to
+        // Assimp's column-style matrices, that product is parent * local.
+        bone.bindLocal = ToRuntimeMatrix(inverseParent * global);
+    }
+    model.preferBindPoseForMissingChannels = true;
+    return true;
+}
+
+bool IsAssimpFbxHelperNode(const std::string& name)
+{
+    return name.find("_$AssimpFbx$_") != std::string::npos;
+}
+
+bool ValidateAnimationSkeleton(const ImportedModel& target, const aiScene& scene,
+                               std::uint32_t animationIndex, std::string& error)
+{
+    if (!scene.mRootNode || animationIndex >= scene.mNumAnimations ||
+        !scene.mAnimations[animationIndex])
+    {
+        error = "selected FBX animation index is invalid";
+        return false;
+    }
+
+    ImportedModel source;
+    const auto identity = std::array<float, 16>{1, 0, 0, 0, 0, 1, 0, 0,
+                                                 0, 0, 1, 0, 0, 0, 0, 1};
+    CollectBones(scene.mRootNode, -1, source, identity);
+    if (source.boneByName.size() != source.bones.size())
+    {
+        error = "animation FBX contains duplicate hierarchy node names";
+        return false;
+    }
+
+    const auto effectiveTargetParent = [&target, &source](const RuntimeBone& targetBone)
+    {
+        auto parent = targetBone.parent;
+        while (parent >= 0)
+        {
+            const auto& parentBone = target.bones[parent];
+            if (source.boneByName.contains(parentBone.name))
+                return parentBone.name;
+            parent = parentBone.parent;
+        }
+        return std::string{};
+    };
+    const auto effectiveSourceParent = [&target, &source](const RuntimeBone& sourceBone)
+    {
+        auto parent = sourceBone.parent;
+        while (parent >= 0)
+        {
+            const auto& parentBone = source.bones[parent];
+            if (target.boneByName.contains(parentBone.name))
+                return parentBone.name;
+            parent = parentBone.parent;
+        }
+        return std::string{};
+    };
+
+    bool matchedTargetBone = false;
+    for (const auto& targetBone : target.bones)
+    {
+        const auto sourceIndex = source.boneByName.find(targetBone.name);
+        if (sourceIndex == source.boneByName.end())
+            continue;
+		matchedTargetBone = true;
+
+        const auto& sourceBone = source.bones[sourceIndex->second];
+        const std::string targetParent = effectiveTargetParent(targetBone);
+        const std::string sourceParent = effectiveSourceParent(sourceBone);
+        if (targetParent != sourceParent)
+        {
+            error = "animation FBX parent hierarchy does not match at bone: " + targetBone.name;
+            return false;
+        }
+    }
+    if (!matchedTargetBone)
+    {
+        error = "animation FBX does not contain any target skeleton bones";
+        return false;
+    }
+
+    for (const auto& sourceBone : source.bones)
+    {
+        if (!target.boneByName.contains(sourceBone.name) && !IsAssimpFbxHelperNode(sourceBone.name))
+        {
+            error = "animation FBX contains a source-only non-helper hierarchy node: " + sourceBone.name;
+            return false;
+        }
+    }
+
+    return true;
 }
 
 void ExpandBounds(ImportedModel& model, const aiVector3D& point)
@@ -408,42 +619,234 @@ std::array<float, 4> MaterialColor(const aiMaterial& material, const char* key,
     return fallback;
 }
 
-std::string CopyTexture(const aiMaterial& material, aiTextureType type, std::uint32_t materialIndex,
-                        const std::filesystem::path& meshFile, const std::filesystem::path& staging,
-                        std::vector<std::string>& diagnostics)
+std::string TextureTypeName(aiTextureType type)
+{
+    switch (type)
+    {
+    case aiTextureType_DIFFUSE: return "diffuse";
+    case aiTextureType_SPECULAR: return "specular";
+    case aiTextureType_NORMALS: return "normal";
+    case aiTextureType_HEIGHT: return "height";
+    default: return "texture";
+    }
+}
+
+std::string TextureSlotKey(std::uint32_t materialIndex, aiTextureType type)
+{
+    return std::to_string(materialIndex) + ":" + std::to_string(static_cast<unsigned int>(type));
+}
+
+bool ReadTextureReference(const aiMaterial& material, aiTextureType type, std::string& stored)
 {
     aiString textureName;
     if (material.GetTexture(type, 0, &textureName) != AI_SUCCESS || textureName.length == 0)
+        return false;
+    stored = textureName.C_Str();
+    return !stored.empty();
+}
+
+std::filesystem::path ResolveExternalTexturePath(const std::string& stored,
+                                                 const std::filesystem::path& meshFile)
+{
+    std::filesystem::path source = std::filesystem::path(stored);
+    if (source.is_relative())
+        source = meshFile.parent_path() / source;
+
+    std::error_code error;
+    if (std::filesystem::is_regular_file(source, error))
+        return source;
+
+    source = meshFile.parent_path() / std::filesystem::path(stored).filename();
+    error.clear();
+    return std::filesystem::is_regular_file(source, error) ? source : std::filesystem::path{};
+}
+
+bool ParseEmbeddedTextureIndex(const std::string& stored, std::uint32_t& index)
+{
+    if (stored.size() < 2 || stored.front() != '*')
+        return false;
+    const auto* begin = stored.data() + 1;
+    const auto* end = stored.data() + stored.size();
+    const auto parsed = std::from_chars(begin, end, index);
+    return parsed.ec == std::errc{} && parsed.ptr == end;
+}
+
+std::string EmbeddedTextureExtension(const aiTexture& texture)
+{
+    std::string hint = LowerAscii(texture.achFormatHint);
+    if (hint.empty())
         return {};
-    const std::string stored = textureName.C_Str();
+    if (hint.front() == '.')
+        hint.erase(hint.begin());
+
+    if (hint == "jpeg")
+        hint = "jpg";
+    static constexpr std::array<std::string_view, 9> supported{
+        "png", "jpg", "tga", "bmp", "dds", "tif", "tiff", "webp", "ktx"};
+    if (std::find(supported.begin(), supported.end(), hint) == supported.end())
+        return {};
+    return "." + hint;
+}
+
+bool WriteEmbeddedTexture(const aiTexture& texture, const std::filesystem::path& output,
+                          std::string& error)
+{
+    if (texture.mHeight != 0 || texture.mWidth == 0 || !texture.pcData)
+    {
+        error = "embedded texture is uncompressed or empty; only compressed image bytes are supported";
+        return false;
+    }
+
+    BinaryWriter writer(output);
+    if (!writer.IsOpen() || !writer.WriteBytes(texture.pcData, texture.mWidth) || !writer.Flush())
+    {
+        error = writer.Result().message;
+        return false;
+    }
+    return true;
+}
+
+using EmbeddedTextureFallbacks = std::unordered_map<std::string, std::uint32_t>;
+
+EmbeddedTextureFallbacks BuildEmbeddedTextureFallbacks(
+    const aiScene& scene, const std::filesystem::path& meshFile,
+    std::vector<std::string>& diagnostics)
+{
+    struct UnresolvedSlot
+    {
+        std::string key;
+        std::string stored;
+    };
+    std::vector<UnresolvedSlot> unresolved;
+
+    for (unsigned int materialIndex = 0; materialIndex < scene.mNumMaterials; ++materialIndex)
+    {
+        const auto* material = scene.mMaterials[materialIndex];
+        if (!material)
+            continue;
+
+        const std::array<aiTextureType, 3> primaryTypes{
+            aiTextureType_DIFFUSE, aiTextureType_SPECULAR, aiTextureType_NORMALS};
+        for (const auto type : primaryTypes)
+        {
+            std::string stored;
+            if (!ReadTextureReference(*material, type, stored))
+                continue;
+            if (!stored.empty() && stored.front() == '*')
+                continue;
+            if (!ResolveExternalTexturePath(stored, meshFile).empty())
+                continue;
+            unresolved.push_back({TextureSlotKey(materialIndex, type), std::move(stored)});
+        }
+
+        std::string normalReference;
+        const bool hasNormalReference = ReadTextureReference(*material, aiTextureType_NORMALS, normalReference);
+        if (!hasNormalReference)
+        {
+            std::string stored;
+            if (ReadTextureReference(*material, aiTextureType_HEIGHT, stored) &&
+                (stored.empty() || stored.front() != '*') &&
+                ResolveExternalTexturePath(stored, meshFile).empty())
+            {
+                unresolved.push_back({TextureSlotKey(materialIndex, aiTextureType_HEIGHT), std::move(stored)});
+            }
+        }
+    }
+
+    EmbeddedTextureFallbacks fallbacks;
+    if (unresolved.empty())
+        return fallbacks;
+    if (scene.mNumTextures != unresolved.size())
+    {
+        diagnostics.emplace_back(
+            "embedded texture fallback was not assigned: " + std::to_string(unresolved.size()) +
+            " unresolved material slots but the FBX contains " + std::to_string(scene.mNumTextures) +
+            " embedded textures");
+        return fallbacks;
+    }
+
+    for (std::size_t index = 0; index < unresolved.size(); ++index)
+        fallbacks.emplace(unresolved[index].key, static_cast<std::uint32_t>(index));
+    diagnostics.emplace_back(
+        "resolved " + std::to_string(unresolved.size()) +
+        " unresolved material texture slots from embedded FBX textures by material slot order");
+    return fallbacks;
+}
+
+std::string CopyTexture(const aiScene& scene, const aiMaterial& material, aiTextureType type,
+                        std::uint32_t materialIndex, const std::filesystem::path& meshFile,
+                        const std::filesystem::path& staging,
+                        const EmbeddedTextureFallbacks& fallbacks,
+                        std::unordered_map<std::uint32_t, std::string>& embeddedOutputs,
+                        std::vector<std::string>& diagnostics)
+{
+    std::string stored;
+    if (!ReadTextureReference(material, type, stored))
+        return {};
+
+    std::uint32_t embeddedIndex = 0;
+    bool hasEmbeddedIndex = false;
     if (!stored.empty() && stored.front() == '*')
     {
-        diagnostics.emplace_back("embedded texture " + stored + " is unsupported; runtime fallback will be used");
+        hasEmbeddedIndex = ParseEmbeddedTextureIndex(stored, embeddedIndex);
+        if (!hasEmbeddedIndex)
+        {
+            diagnostics.emplace_back("invalid embedded texture reference: " + stored);
+            return {};
+        }
+    }
+    else
+    {
+        const auto source = ResolveExternalTexturePath(stored, meshFile);
+        if (!source.empty())
+        {
+            std::error_code error;
+            const auto filename = std::to_string(materialIndex) + "_" + source.filename().string();
+            std::filesystem::copy_file(source, staging / filename,
+                                       std::filesystem::copy_options::overwrite_existing, error);
+            if (error)
+            {
+                diagnostics.emplace_back("failed to copy texture " + stored + ": " + error.message());
+                return {};
+            }
+            return filename;
+        }
+
+        const auto fallback = fallbacks.find(TextureSlotKey(materialIndex, type));
+        if (fallback == fallbacks.end())
+        {
+            diagnostics.emplace_back("referenced texture was not found and no unambiguous embedded fallback exists: " + stored);
+            return {};
+        }
+        embeddedIndex = fallback->second;
+        hasEmbeddedIndex = true;
+    }
+
+    if (!hasEmbeddedIndex || embeddedIndex >= scene.mNumTextures || !scene.mTextures[embeddedIndex])
+    {
+        diagnostics.emplace_back("embedded texture index is out of range: " + stored);
+        return {};
+    }
+    if (const auto found = embeddedOutputs.find(embeddedIndex); found != embeddedOutputs.end())
+        return found->second;
+
+    const auto& texture = *scene.mTextures[embeddedIndex];
+    const auto extension = EmbeddedTextureExtension(texture);
+    if (extension.empty())
+    {
+        diagnostics.emplace_back("embedded texture " + stored +
+                                 " has an unsupported or missing format hint");
         return {};
     }
 
-    std::filesystem::path source = std::filesystem::path(stored);
-    if (source.is_relative()) source = meshFile.parent_path() / source;
-    std::error_code error;
-    if (!std::filesystem::exists(source, error))
+    const auto filename = std::to_string(materialIndex) + "_" + TextureTypeName(type) + extension;
+    std::string writeError;
+    if (!WriteEmbeddedTexture(texture, staging / filename, writeError))
     {
-        source = meshFile.parent_path() / std::filesystem::path(stored).filename();
-        error.clear();
-    }
-    if (!std::filesystem::exists(source, error))
-    {
-        diagnostics.emplace_back("referenced texture was not found: " + stored);
+        diagnostics.emplace_back("failed to extract embedded texture " + stored + ": " + writeError);
         return {};
     }
-
-    const auto filename = std::to_string(materialIndex) + "_" + source.filename().string();
-    std::filesystem::copy_file(source, staging / filename,
-                               std::filesystem::copy_options::overwrite_existing, error);
-    if (error)
-    {
-        diagnostics.emplace_back("failed to copy texture " + stored + ": " + error.message());
-        return {};
-    }
+    embeddedOutputs.emplace(embeddedIndex, filename);
     return filename;
 }
 
@@ -451,6 +854,8 @@ void CollectMaterials(const aiScene& scene, const std::filesystem::path& meshFil
                       const std::filesystem::path& staging, ImportedModel& model,
                       std::vector<std::string>& diagnostics)
 {
+    const auto fallbacks = BuildEmbeddedTextureFallbacks(scene, meshFile, diagnostics);
+    std::unordered_map<std::uint32_t, std::string> embeddedOutputs;
     model.materials.reserve(scene.mNumMaterials);
     for (unsigned int index = 0; index < scene.mNumMaterials; ++index)
     {
@@ -462,22 +867,17 @@ void CollectMaterials(const aiScene& scene, const std::filesystem::path& meshFil
         material.diffuse = MaterialColor(source, AI_MATKEY_COLOR_DIFFUSE, {1, 1, 1, 1});
         material.specular = MaterialColor(source, AI_MATKEY_COLOR_SPECULAR, {0, 0, 0, 1});
         material.emissive = MaterialColor(source, AI_MATKEY_COLOR_EMISSIVE, {0, 0, 0, 1});
-        material.diffuseFile = CopyTexture(source, aiTextureType_DIFFUSE, index, meshFile, staging, diagnostics);
-        material.specularFile = CopyTexture(source, aiTextureType_SPECULAR, index, meshFile, staging, diagnostics);
-        material.normalFile = CopyTexture(source, aiTextureType_NORMALS, index, meshFile, staging, diagnostics);
+        material.diffuseFile = CopyTexture(scene, source, aiTextureType_DIFFUSE, index, meshFile,
+                                           staging, fallbacks, embeddedOutputs, diagnostics);
+        material.specularFile = CopyTexture(scene, source, aiTextureType_SPECULAR, index, meshFile,
+                                            staging, fallbacks, embeddedOutputs, diagnostics);
+        material.normalFile = CopyTexture(scene, source, aiTextureType_NORMALS, index, meshFile,
+                                          staging, fallbacks, embeddedOutputs, diagnostics);
         if (material.normalFile.empty())
-            material.normalFile = CopyTexture(source, aiTextureType_HEIGHT, index, meshFile, staging, diagnostics);
+            material.normalFile = CopyTexture(scene, source, aiTextureType_HEIGHT, index, meshFile,
+                                              staging, fallbacks, embeddedOutputs, diagnostics);
         model.materials.push_back(std::move(material));
     }
-}
-
-const aiNode* FindNode(const aiNode* node, const std::string& name)
-{
-    if (!node) return nullptr;
-    if (name == node->mName.C_Str()) return node;
-    for (unsigned int i = 0; i < node->mNumChildren; ++i)
-        if (const auto* found = FindNode(node->mChildren[i], name)) return found;
-    return nullptr;
 }
 
 aiVector3D SampleVector(const aiVectorKey* keys, unsigned int count, double time, const aiVector3D& fallback)
@@ -509,18 +909,95 @@ aiQuaternion SampleQuaternion(const aiQuatKey* keys, unsigned int count, double 
     return result;
 }
 
+aiMatrix4x4 SampleLocalTransform(const RuntimeBone& bone, const aiNodeAnim* channel,
+                                 double time)
+{
+    const aiMatrix4x4 bindTransform = bone.sourceNode
+        ? bone.sourceNode->mTransformation : FromRuntimeMatrix(bone.bindLocal);
+    aiVector3D bindScale;
+    aiQuaternion bindRotation;
+    aiVector3D bindTranslation;
+    bindTransform.Decompose(bindScale, bindRotation, bindTranslation);
+    if (!channel)
+        return bindTransform;
+
+    const auto scale = SampleVector(channel->mScalingKeys, channel->mNumScalingKeys, time, bindScale);
+    const auto rotation = SampleQuaternion(channel->mRotationKeys, channel->mNumRotationKeys, time, bindRotation);
+    const auto translation = SampleVector(channel->mPositionKeys, channel->mNumPositionKeys, time, bindTranslation);
+    return aiMatrix4x4(scale, rotation, translation);
+}
+
+void EvaluateSourcePose(const ImportedModel& source,
+                        const std::unordered_map<std::string, const aiNodeAnim*>& channels,
+                        double time, std::vector<std::array<float, 16>>& globals)
+{
+    const std::array<float, 16> identity{1, 0, 0, 0, 0, 1, 0, 0,
+                                         0, 0, 1, 0, 0, 0, 0, 1};
+    globals.resize(source.bones.size());
+    for (std::size_t index = 0; index < source.bones.size(); ++index)
+    {
+        const auto& bone = source.bones[index];
+        const auto channel = channels.find(bone.name);
+        const auto local = ToRuntimeMatrix(SampleLocalTransform(
+            bone, channel == channels.end() ? nullptr : channel->second, time));
+        const auto& parent = bone.parent >= 0 ? globals[bone.parent] : identity;
+        globals[index] = MultiplyRuntimeMatrices(local, parent);
+    }
+}
+
+bool TryInvertRuntimeMatrix(const std::array<float, 16>& input,
+                            std::array<float, 16>& output)
+{
+    for (const auto value : input)
+        if (!std::isfinite(value))
+            return false;
+
+    aiMatrix4x4 matrix = FromRuntimeMatrix(input);
+    const float determinant = matrix.Determinant();
+    if (!std::isfinite(determinant) || std::abs(determinant) <= 1.0e-8f)
+        return false;
+    matrix.Inverse();
+    output = ToRuntimeMatrix(matrix);
+    for (const auto value : output)
+        if (!std::isfinite(value))
+            return false;
+    return true;
+}
+
+bool MakeRuntimeKey(const std::array<float, 16>& local, float time, RuntimeKey& key)
+{
+    aiVector3D scale;
+    aiQuaternion rotation;
+    aiVector3D translation;
+    FromRuntimeMatrix(local).Decompose(scale, rotation, translation);
+    rotation.Normalize();
+    const float values[] = {scale.x, scale.y, scale.z, rotation.x, rotation.y,
+                            rotation.z, rotation.w, translation.x, translation.y,
+                            translation.z};
+    for (const auto value : values)
+        if (!std::isfinite(value))
+            return false;
+    key = {time,
+           {scale.x, scale.y, scale.z},
+           {rotation.x, rotation.y, rotation.z, rotation.w},
+           {translation.x, translation.y, translation.z}};
+    return true;
+}
+
 bool ImportClip(const AnimationClipRequest& request, const ImportedModel& model,
                 RuntimeClip& output, std::vector<std::string>& diagnostics,
                 std::string& error)
 {
     Assimp::Importer importer;
     const auto* scene = importer.ReadFile(PathUtf8(request.sourceFile), CommonImportFlags);
-    if (!scene || !scene->mRootNode || scene->mNumAnimations == 0 || !scene->mAnimations[0])
+    if (!scene || !scene->mRootNode || scene->mNumAnimations == 0 ||
+        request.sourceAnimationIndex >= scene->mNumAnimations ||
+        !scene->mAnimations[request.sourceAnimationIndex])
     {
         error = "animation import failed for " + request.name + ": " + importer.GetErrorString();
         return false;
     }
-    const auto& animation = *scene->mAnimations[0];
+    const auto& animation = *scene->mAnimations[request.sourceAnimationIndex];
     const double ticksPerSecond = animation.mTicksPerSecond > 0.0 ? animation.mTicksPerSecond : OutputFrameRate;
     const double sourceDurationSeconds = animation.mDuration / ticksPerSecond;
     const auto frameCount = (std::max)(1u, static_cast<std::uint32_t>(std::llround(sourceDurationSeconds * OutputFrameRate)) + 1u);
@@ -530,59 +1007,136 @@ bool ImportClip(const AnimationClipRequest& request, const ImportedModel& model,
         return false;
     }
 
+    ImportedModel sourceModel;
+    const std::array<float, 16> identity{1, 0, 0, 0, 0, 1, 0, 0,
+                                         0, 0, 1, 0, 0, 0, 0, 1};
+    CollectBones(scene->mRootNode, -1, sourceModel, identity);
+    if (sourceModel.boneByName.size() != sourceModel.bones.size())
+    {
+        error = "animation FBX contains duplicate hierarchy node names: " + request.name;
+        return false;
+    }
+
     std::unordered_map<std::string, const aiNodeAnim*> channels;
     for (unsigned int channelIndex = 0; channelIndex < animation.mNumChannels; ++channelIndex)
-        channels[animation.mChannels[channelIndex]->mNodeName.C_Str()] = animation.mChannels[channelIndex];
+    {
+        const auto* channel = animation.mChannels[channelIndex];
+        if (!channel)
+            continue;
+        const std::string channelName = channel->mNodeName.C_Str();
+        if (!sourceModel.boneByName.contains(channelName))
+        {
+            error = "animation channel references a node absent from the source hierarchy: " + channelName;
+            return false;
+        }
+        if (!channels.emplace(channelName, channel).second)
+        {
+            error = "animation contains duplicate channels for node: " + channelName;
+            return false;
+        }
+    }
 
     output.summary = {request.name, frameCount, OutputFrameRate,
                       static_cast<float>(frameCount - 1u) / OutputFrameRate};
     output.tracks.reserve(model.bones.size());
     for (const auto& bone : model.bones)
     {
-        const auto* clipNode = FindNode(scene->mRootNode, bone.name);
-        aiVector3D bindScale;
-        aiQuaternion bindRotation;
-        aiVector3D bindTranslation;
-        const auto channelFound = channels.find(bone.name);
-        if (clipNode)
-        {
-            clipNode->mTransformation.Decompose(bindScale, bindRotation, bindTranslation);
-        }
-        else if (bone.sourceNode && channelFound == channels.end())
-        {
-            // Some FBX exporters add helper nodes to the skinned mesh scene
-            // (for example Hips_$AssimpFbx$_Translation) but omit them from
-            // animation-only files. Preserve their mesh bind-pose transform
-            // instead of rejecting an otherwise compatible clip.
-            bone.sourceNode->mTransformation.Decompose(bindScale, bindRotation, bindTranslation);
-            diagnostics.emplace_back("animation " + request.name +
-                                     " omits non-animated mesh helper node " + bone.name +
-                                     "; mesh bind pose was used");
-        }
-        else
-        {
-            error = "animation hierarchy is missing animated mesh node: " + bone.name;
-            return false;
-        }
-
-        const aiNodeAnim* channel = channelFound == channels.end() ? nullptr : channelFound->second;
         auto& track = output.tracks.emplace_back();
         track.first = bone.name;
         track.second.reserve(frameCount);
-        for (std::uint32_t frame = 0; frame < frameCount; ++frame)
+    }
+
+    std::vector<std::array<float, 16>> sourcePose;
+    std::vector<std::array<float, 16>> targetPose(model.bones.size(), identity);
+    for (std::uint32_t frame = 0; frame < frameCount; ++frame)
+    {
+        const float timeSeconds = static_cast<float>(frame) / OutputFrameRate;
+        const double timeTicks = (std::min)(animation.mDuration,
+                                            static_cast<double>(timeSeconds) * ticksPerSecond);
+        EvaluateSourcePose(sourceModel, channels, timeTicks, sourcePose);
+
+        for (std::size_t targetIndex = 0; targetIndex < model.bones.size(); ++targetIndex)
         {
-            const double timeSeconds = static_cast<double>(frame) / OutputFrameRate;
-            const double timeTicks = (std::min)(animation.mDuration, timeSeconds * ticksPerSecond);
-            const auto scale = channel ? SampleVector(channel->mScalingKeys, channel->mNumScalingKeys, timeTicks, bindScale) : bindScale;
-            const auto rotation = channel ? SampleQuaternion(channel->mRotationKeys, channel->mNumRotationKeys, timeTicks, bindRotation) : bindRotation;
-            const auto translation = channel ? SampleVector(channel->mPositionKeys, channel->mNumPositionKeys, timeTicks, bindTranslation) : bindTranslation;
-            track.second.push_back({static_cast<float>(timeSeconds),
-                                    {scale.x, scale.y, scale.z},
-                                    {rotation.x, rotation.y, rotation.z, rotation.w},
-                                    {translation.x, translation.y, translation.z}});
+            const auto& targetBone = model.bones[targetIndex];
+            const auto parentGlobal = targetBone.parent >= 0
+                ? targetPose[targetBone.parent] : identity;
+
+            std::array<float, 16> targetLocal;
+            const auto sourceFound = sourceModel.boneByName.find(targetBone.name);
+            if (sourceFound != sourceModel.boneByName.end())
+            {
+                const auto sourceIndex = static_cast<std::size_t>(sourceFound->second);
+                std::array<float, 16> inverseSourceBind;
+                if (!TryInvertRuntimeMatrix(sourceModel.bones[sourceIndex].transform, inverseSourceBind))
+                {
+                    error = "source bind transform is not invertible at node: " + targetBone.name;
+                    return false;
+                }
+                const auto sourceDelta = MultiplyRuntimeMatrices(
+                    inverseSourceBind, sourcePose[sourceIndex]);
+                const auto targetAnimatedGlobal = MultiplyRuntimeMatrices(
+                    targetBone.transform, sourceDelta);
+                std::array<float, 16> inverseParent;
+                if (!TryInvertRuntimeMatrix(parentGlobal, inverseParent))
+                {
+                    error = "target animated parent transform is not invertible at node: " + targetBone.name;
+                    return false;
+                }
+                targetLocal = MultiplyRuntimeMatrices(targetAnimatedGlobal, inverseParent);
+                targetPose[targetIndex] = targetAnimatedGlobal;
+            }
+            else
+            {
+                // Mesh/helper nodes that exist only in the target model keep
+                // their bind-pose local transform while animated parents move.
+                if (frame == 0)
+                    diagnostics.emplace_back("animation " + request.name +
+                                             " keeps target-only node in bind pose: " + targetBone.name);
+                targetLocal = targetBone.bindLocal;
+                targetPose[targetIndex] = MultiplyRuntimeMatrices(targetLocal, parentGlobal);
+            }
+
+            RuntimeKey key;
+            if (!MakeRuntimeKey(targetLocal, timeSeconds, key))
+            {
+                error = "animation produced a non-finite transform at node: " + targetBone.name;
+                return false;
+            }
+            output.tracks[targetIndex].second.push_back(key);
         }
     }
     return true;
+}
+
+std::vector<AnimationClipRequest> BuildEmbeddedClipRequests(
+    const AssetImportRequest& request, const aiScene& scene)
+{
+    std::vector<AnimationClipRequest> requests = request.clips;
+    if (!request.importEmbeddedAnimations)
+        return requests;
+
+    std::vector<std::string> existingNames;
+    existingNames.reserve(requests.size() + scene.mNumAnimations);
+    for (const auto& clip : requests)
+        existingNames.push_back(clip.name);
+
+    for (unsigned int index = 0; index < scene.mNumAnimations; ++index)
+    {
+        const auto* animation = scene.mAnimations[index];
+        if (!animation)
+            continue;
+        std::string sourceName = animation->mName.C_Str();
+        const auto fallback = request.assetId + "_Anim_" + std::to_string(index + 1);
+        const auto defaultName = scene.mNumAnimations == 1
+            ? PathUtf8(request.meshFile.stem())
+            : sourceName;
+        const auto name = UniqueIdentifier(SanitizeIdentifier(
+            defaultName.empty() ? "Anim_" + std::to_string(index + 1) : defaultName,
+            fallback), existingNames);
+        requests.push_back({name, request.meshFile, index});
+        existingNames.push_back(requests.back().name);
+    }
+    return requests;
 }
 
 bool WriteMesh(const std::filesystem::path& path, const ImportedModel& model, std::string& error)
@@ -666,23 +1220,40 @@ bool WriteMaterials(const std::filesystem::path& path, const ImportedModel& mode
     return WriteText(path, xml.str(), error);
 }
 
-bool WriteDescriptor(const std::filesystem::path& path, const AssetImportRequest& request,
-                     const std::vector<RuntimeClip>& clips, std::string& error)
+bool VerifyMaterialOutputs(const std::filesystem::path& staging,
+                           const std::filesystem::path& materialManifest,
+                           const ImportedModel& model, std::string& error)
 {
-    std::ostringstream xml;
-    xml << "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
-        << "<ModelAsset id=\"" << XmlEscape(request.assetId) << "\" version=\"1\">\n"
-        << "  <Mesh path=\"" << request.assetId << ".mesh\"/>\n"
-        << "  <Materials path=\"" << request.assetId << ".materials.xml\"/>\n"
-        << "  <Animations>\n";
-    for (const auto& clip : clips)
-        xml << "    <Clip name=\"" << XmlEscape(clip.summary.name) << "\" path=\""
-            << request.assetId << "_" << XmlEscape(clip.summary.name) << ".anim\"/>\n";
-    xml << "  </Animations>\n  <LegacyAliases>\n";
-    for (const auto& alias : request.legacyAliases)
-        xml << "    <Alias name=\"" << XmlEscape(alias) << "\"/>\n";
-    xml << "  </LegacyAliases>\n</ModelAsset>\n";
-    return WriteText(path, xml.str(), error);
+    std::error_code filesystemError;
+    if (!std::filesystem::is_regular_file(materialManifest, filesystemError))
+    {
+        error = "staged material manifest is missing: " + materialManifest.string();
+        return false;
+    }
+
+    for (const auto& material : model.materials)
+    {
+        const std::string files[] = {material.diffuseFile, material.specularFile, material.normalFile};
+        for (const auto& file : files)
+        {
+            if (file.empty())
+                continue;
+            const auto relative = std::filesystem::path(file);
+            if (relative.is_absolute() || relative == "." || relative == ".." ||
+                relative.lexically_normal().string().starts_with(".."))
+            {
+                error = "staged material references a path outside the asset folder: " + file;
+                return false;
+            }
+            const auto texturePath = (staging / relative).lexically_normal();
+            if (!std::filesystem::is_regular_file(texturePath, filesystemError))
+            {
+                error = "staged material texture is missing: " + texturePath.string();
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 bool CommitStaging(const std::filesystem::path& staging, const std::filesystem::path& target,
@@ -714,6 +1285,11 @@ bool CommitStaging(const std::filesystem::path& staging, const std::filesystem::
     return true;
 }
 } // namespace
+
+std::string MakeSafeIdentifier(std::string value, std::string fallback)
+{
+    return SanitizeIdentifier(std::move(value), std::move(fallback));
+}
 
 AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
 {
@@ -759,10 +1335,12 @@ AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
         return cleanupFailure(AssetImportError::AssimpFailure,
                               "mesh import failed: " + std::string(meshImporter.GetErrorString()));
 
+    const auto clipRequests = BuildEmbeddedClipRequests(request, *scene);
+
     // Static-only optimization is selected from scene content, not merely from
     // the absence of separately supplied clips. A skinned mesh without clips
     // must retain its original node hierarchy too.
-    const bool preserveHierarchy = !request.clips.empty() || HasSkinningOrAnimation(*scene);
+    const bool preserveHierarchy = !clipRequests.empty() || HasSkinningOrAnimation(*scene);
     if (!preserveHierarchy)
     {
         scene = meshImporter.ReadFile(meshPath, StaticImportFlags);
@@ -791,8 +1369,8 @@ AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
     CollectMaterials(*scene, request.meshFile, staging, model, result.diagnostics);
 
     std::vector<RuntimeClip> clips;
-    clips.reserve(request.clips.size());
-    for (const auto& clipRequest : request.clips)
+    clips.reserve(clipRequests.size());
+    for (const auto& clipRequest : clipRequests)
     {
         RuntimeClip clip;
         if (!ImportClip(clipRequest, model, clip, result.diagnostics, failureMessage))
@@ -809,8 +1387,19 @@ AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
     for (const auto& clip : clips)
         if (!WriteClip(staging / (request.assetId + "_" + clip.summary.name + ".anim"), clip, failureMessage))
             return cleanupFailure(AssetImportError::WriteFailure, failureMessage);
-    if (!WriteDescriptor(descriptorOutput, request, clips, failureMessage))
+    dx::ModelAssetManifest manifest;
+    manifest.assetId = request.assetId;
+    manifest.descriptorPath = descriptorOutput;
+    manifest.meshPath = meshOutput;
+    manifest.materialPath = materialOutput;
+    manifest.legacyAliases = request.legacyAliases;
+    for (const auto& clip : clips)
+        manifest.animations.push_back({clip.summary.name,
+            staging / (request.assetId + "_" + clip.summary.name + ".anim")});
+    if (!dx::SaveModelAssetManifest(descriptorOutput, manifest, failureMessage))
         return cleanupFailure(AssetImportError::WriteFailure, failureMessage);
+    if (!VerifyMaterialOutputs(staging, materialOutput, model, failureMessage))
+        return cleanupFailure(AssetImportError::ValidationFailure, failureMessage);
 
     std::filesystem::create_directories(target.parent_path(), filesystemError);
     if (filesystemError || !CommitStaging(staging, target, backup, failureMessage))
@@ -843,8 +1432,203 @@ AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
     result.outputs.push_back(target / (request.assetId + ".mesh"));
     result.outputs.push_back(target / (request.assetId + ".materials.xml"));
     result.outputs.push_back(target / (request.assetId + ".asset.xml"));
-    for (const auto& clip : clips)
-        result.outputs.push_back(target / (request.assetId + "_" + clip.summary.name + ".anim"));
+    for (const auto& animation : manifest.animations)
+        result.outputs.push_back(target / animation.path.filename());
+    return result;
+}
+
+FbxInspectionResult AssetPipeline::InspectFbx(const std::filesystem::path& sourceFile) const
+{
+    FbxInspectionResult result;
+    std::error_code filesystemError;
+    if (!std::filesystem::is_regular_file(sourceFile, filesystemError))
+    {
+        result.error = AssetImportError::SourceNotFound;
+        result.message = "FBX source was not found: " + sourceFile.string();
+        return result;
+    }
+
+    Assimp::Importer importer;
+    const auto* scene = importer.ReadFile(PathUtf8(sourceFile), CommonImportFlags);
+    if (!scene || !scene->mRootNode)
+    {
+        result.error = AssetImportError::AssimpFailure;
+        result.message = "FBX inspection failed: " + std::string(importer.GetErrorString());
+        return result;
+    }
+
+    result.meshCount = scene->mNumMeshes;
+    const auto sourceStem = SanitizeIdentifier(PathUtf8(sourceFile.stem()), "Animation");
+    for (unsigned int index = 0; index < scene->mNumAnimations; ++index)
+    {
+        const auto* animation = scene->mAnimations[index];
+        if (!animation)
+            continue;
+        FbxAnimationInfo info;
+        info.sourceIndex = index;
+        info.sourceName = animation->mName.C_Str();
+        const std::string fallback = scene->mNumAnimations == 1
+            ? sourceStem : "Anim_" + std::to_string(index + 1);
+        info.suggestedClipName = SanitizeIdentifier(
+            info.sourceName.empty() ? fallback : info.sourceName, fallback);
+        result.animations.push_back(std::move(info));
+    }
+    if (result.meshCount == 0 && result.animations.empty())
+    {
+        result.error = AssetImportError::UnsupportedContent;
+        result.message = "FBX contains neither a mesh nor an animation";
+    }
+    return result;
+}
+
+AssetImportResult AssetPipeline::AppendAnimation(const AnimationAppendRequest& request) const
+{
+    if (!IsSafeIdentifier(request.assetId) || !IsSafeIdentifier(request.clipName) ||
+        request.sourceFile.empty() || request.outputRoot.empty())
+        return Failure(AssetImportError::InvalidRequest,
+                       "asset ID, clip name, source file, and output root are required");
+
+    std::error_code filesystemError;
+    if (!std::filesystem::is_regular_file(request.sourceFile, filesystemError))
+        return Failure(AssetImportError::SourceNotFound,
+                       "animation source was not found: " + request.sourceFile.string());
+
+    const auto outputRoot = std::filesystem::absolute(request.outputRoot, filesystemError);
+    if (filesystemError)
+        return Failure(AssetImportError::InvalidRequest,
+                       "unable to resolve output root: " + filesystemError.message());
+
+    const auto target = outputRoot / "Models" / request.assetId;
+    const auto descriptorPath = target / (request.assetId + ".asset.xml");
+    if (!std::filesystem::is_directory(target, filesystemError) ||
+        !std::filesystem::is_regular_file(descriptorPath, filesystemError))
+        return Failure(AssetImportError::ValidationFailure,
+                       "target model does not have a descriptor: " + request.assetId);
+
+    std::string manifestError;
+    const auto loadedManifest = dx::LoadModelAssetManifest(descriptorPath, &manifestError);
+    if (!loadedManifest)
+        return Failure(AssetImportError::ValidationFailure, manifestError);
+    const auto manifest = *loadedManifest;
+    if (manifest.assetId != request.assetId || !std::filesystem::is_regular_file(manifest.meshPath, filesystemError))
+        return Failure(AssetImportError::ValidationFailure,
+                       "target model manifest or mesh is invalid: " + request.assetId);
+
+    int duplicateIndex = -1;
+    const auto requestedName = LowerAscii(request.clipName);
+    for (std::size_t index = 0; index < manifest.animations.size(); ++index)
+    {
+        if (LowerAscii(manifest.animations[index].name) == requestedName)
+        {
+            if (duplicateIndex >= 0)
+                return Failure(AssetImportError::ValidationFailure,
+                               "target model manifest contains duplicate animation names");
+            duplicateIndex = static_cast<int>(index);
+        }
+    }
+    if (duplicateIndex >= 0 && !request.replaceExisting)
+        return Failure(AssetImportError::DuplicateClip,
+                       "animation clip already exists: " + manifest.animations[duplicateIndex].name);
+
+    Assimp::Importer importer;
+    const auto* scene = importer.ReadFile(PathUtf8(request.sourceFile), CommonImportFlags);
+    if (!scene || !scene->mRootNode || scene->mNumAnimations == 0 ||
+        request.sourceAnimationIndex >= scene->mNumAnimations ||
+        !scene->mAnimations[request.sourceAnimationIndex])
+        return Failure(AssetImportError::AssimpFailure,
+                       "animation FBX could not be read: " + std::string(importer.GetErrorString()));
+
+    ImportedModel targetModel;
+    std::string failureMessage;
+    if (!ReadRuntimeSkeleton(manifest.meshPath, targetModel, failureMessage))
+        return Failure(AssetImportError::ValidationFailure, failureMessage);
+    if (!ValidateAnimationSkeleton(targetModel, *scene, request.sourceAnimationIndex, failureMessage))
+        return Failure(AssetImportError::IncompatibleSkeleton, failureMessage);
+
+    const std::string finalName = duplicateIndex >= 0
+        ? manifest.animations[duplicateIndex].name : request.clipName;
+    AnimationClipRequest clipRequest{finalName, request.sourceFile, request.sourceAnimationIndex};
+    RuntimeClip importedClip;
+    std::vector<std::string> diagnostics;
+    if (!ImportClip(clipRequest, targetModel, importedClip, diagnostics, failureMessage))
+        return Failure(AssetImportError::ValidationFailure, failureMessage);
+
+    const auto stagingParent = outputRoot / ".assetpipeline";
+    const auto staging = stagingParent / request.assetId;
+    const auto backup = stagingParent / (request.assetId + ".backup");
+    std::filesystem::remove_all(staging, filesystemError);
+    filesystemError.clear();
+    std::filesystem::create_directories(staging, filesystemError);
+    if (filesystemError)
+        return Failure(AssetImportError::WriteFailure,
+                       "unable to create staging directory: " + filesystemError.message());
+
+    AssetImportResult result;
+    result.diagnostics = std::move(diagnostics);
+    auto cleanupFailure = [&](AssetImportError error, std::string message) {
+        std::error_code cleanupError;
+        std::filesystem::remove_all(staging, cleanupError);
+        result.error = error;
+        result.message = std::move(message);
+        return result;
+    };
+
+    std::filesystem::copy(target, staging,
+        std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing,
+        filesystemError);
+    if (filesystemError)
+        return cleanupFailure(AssetImportError::WriteFailure,
+                              "unable to stage target model: " + filesystemError.message());
+
+    auto remapToStaging = [&](const std::filesystem::path& path) {
+        return (staging / path.lexically_relative(target)).lexically_normal();
+    };
+
+    dx::ModelAssetManifest stagedManifest = manifest;
+    stagedManifest.descriptorPath = staging / descriptorPath.filename();
+    stagedManifest.meshPath = remapToStaging(manifest.meshPath);
+    if (!manifest.materialPath.empty())
+        stagedManifest.materialPath = remapToStaging(manifest.materialPath);
+    for (auto& animation : stagedManifest.animations)
+        animation.path = remapToStaging(animation.path);
+
+    std::filesystem::path stagedClipPath;
+    if (duplicateIndex >= 0)
+    {
+        stagedClipPath = stagedManifest.animations[duplicateIndex].path;
+        stagedManifest.animations[duplicateIndex].name = finalName;
+    }
+    else
+    {
+        stagedClipPath = staging / (request.assetId + "_" + finalName + ".anim");
+        stagedManifest.animations.push_back({finalName, stagedClipPath});
+    }
+
+    if (!WriteClip(stagedClipPath, importedClip, failureMessage))
+        return cleanupFailure(AssetImportError::WriteFailure, failureMessage);
+    if (!dx::SaveModelAssetManifest(stagedManifest.descriptorPath, stagedManifest, failureMessage))
+        return cleanupFailure(AssetImportError::WriteFailure, failureMessage);
+
+    std::string verificationError;
+    const auto verification = dx::LoadModelAssetManifest(stagedManifest.descriptorPath, &verificationError);
+    if (!verification || !std::filesystem::is_regular_file(stagedClipPath, filesystemError))
+        return cleanupFailure(AssetImportError::ValidationFailure,
+                              verification ? "staged animation output is missing" : verificationError);
+
+    std::filesystem::create_directories(target.parent_path(), filesystemError);
+    if (filesystemError || !CommitStaging(staging, target, backup, failureMessage))
+        return cleanupFailure(AssetImportError::CommitFailure,
+                              failureMessage.empty() ? filesystemError.message() : failureMessage);
+
+    result.summary.boneCount = static_cast<std::uint32_t>(targetModel.bones.size());
+    result.summary.clips.push_back(importedClip.summary);
+    for (const auto& bone : targetModel.bones)
+    {
+        result.summary.boneNames.push_back(bone.name);
+        result.summary.boneParents.push_back(bone.parent);
+    }
+    result.outputs.push_back(target / stagedClipPath.lexically_relative(staging));
+    result.outputs.push_back(target / stagedManifest.descriptorPath.filename());
     return result;
 }
 } // namespace dx::assets

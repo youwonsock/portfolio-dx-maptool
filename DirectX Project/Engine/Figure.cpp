@@ -9,10 +9,12 @@ void Ray::UpdateRay(const Matrix& viewMat, const Matrix& projectionMat)
 
 	int nX = (int)mousePos.x;
 	int nY = (int)mousePos.y;
+	const float clientWidth = static_cast<float>((std::max)(1, Global::g_windowWidth));
+	const float clientHeight = static_cast<float>((std::max)(1, Global::g_windowHeight));
 
 	origin = Vector3::Zero;
-	direction.x = (((2.0f * nX) / (float)Global::g_windowWidth) - 1) / projectionMat._11;
-	direction.y = (((-2.0f * nY) / (float)Global::g_windowHeight) + 1) / projectionMat._22;
+	direction.x = (((2.0f * nX) / clientWidth) - 1) / projectionMat._11;
+	direction.y = (((-2.0f * nY) / clientHeight) + 1) / projectionMat._22;
 	direction.z = 1.0f;
 
 	Matrix invertViewMat = viewMat.Invert();

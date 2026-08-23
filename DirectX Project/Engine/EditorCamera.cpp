@@ -17,26 +17,37 @@ void EditorCamera::Update()
 
 	Vector3 pos = GetTransform()->GetLocalPosition();
 	Vector3 rotation = GetTransform()->GetLocalRotation();
+	const bool imguiCapturesKeyboard = ImGui::GetCurrentContext() != nullptr &&
+		ImGui::GetIO().WantCaptureKeyboard;
+	const bool imguiCapturesMouse = ImGui::GetCurrentContext() != nullptr &&
+		ImGui::GetIO().WantCaptureMouse;
 
-	if (InputManager::GetInstance().GetKeyState(DIK_W) == KeyState::HOLD)
+	if (!imguiCapturesKeyboard &&
+		InputManager::GetInstance().GetKeyState(DIK_W) == KeyState::HOLD)
 		pos += GetTransform()->GetForward() * speed * deltaTime;
 
-	if (InputManager::GetInstance().GetKeyState(DIK_S) == KeyState::HOLD)
+	if (!imguiCapturesKeyboard &&
+		InputManager::GetInstance().GetKeyState(DIK_S) == KeyState::HOLD)
 		pos -= GetTransform()->GetForward() * speed * deltaTime;
 
-	if (InputManager::GetInstance().GetKeyState(DIK_A) == KeyState::HOLD)
+	if (!imguiCapturesKeyboard &&
+		InputManager::GetInstance().GetKeyState(DIK_A) == KeyState::HOLD)
 		pos -= GetTransform()->GetRight() * speed * deltaTime;
 
-	if (InputManager::GetInstance().GetKeyState(DIK_D) == KeyState::HOLD)
+	if (!imguiCapturesKeyboard &&
+		InputManager::GetInstance().GetKeyState(DIK_D) == KeyState::HOLD)
 		pos += GetTransform()->GetRight() * speed * deltaTime;
 
-	if (InputManager::GetInstance().GetKeyState(DIK_Q) > KeyState::UP)
+	if (!imguiCapturesKeyboard &&
+		InputManager::GetInstance().GetKeyState(DIK_Q) > KeyState::UP)
 		pos += GetTransform()->GetUp() * speed * deltaTime;
 
-	if (InputManager::GetInstance().GetKeyState(DIK_E) > KeyState::UP)
+	if (!imguiCapturesKeyboard &&
+		InputManager::GetInstance().GetKeyState(DIK_E) > KeyState::UP)
 		pos -= GetTransform()->GetUp() * speed * deltaTime;
 
-	if (InputManager::GetInstance().GetMouseState(1) > KeyState::UP)
+	if (!imguiCapturesMouse &&
+		InputManager::GetInstance().GetMouseState(1) > KeyState::UP)
 	{
 		Vector2 offset = InputManager::GetInstance().GetMouseOffset();
 

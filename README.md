@@ -37,7 +37,7 @@ The executable is written to `output/MapTool/<Configuration>/MapTool.exe`; the r
 
 ## MapTool diagnostics
 
-MapTool keeps the portfolio-oriented runtime diagnostics as normal editor functionality. Open `View > Portfolio evidence inspector` to inspect QuadTree partitioning, frustum culling, height editing, texture splatting, LOD, animation, instancing, normal mapping, environment mapping, depth shadows, and DXMP save/load state. `Camera preset` positions the editor camera for the selected view.
+MapTool keeps the portfolio-oriented runtime diagnostics as normal editor functionality. Open `View > Debug View` to inspect QuadTree partitioning, frustum culling, height editing, texture splatting, LOD, animation, instancing, normal mapping, environment mapping, depth shadows, and DXMP save/load state. `Camera preset` positions the editor camera for the selected view.
 
 The `P` key adds the current frustum, visible terrain node bounds, and object bounds to the manual debug renderer. The `I` key clears that manual overlay. Inspector overlays and manual debug geometry are maintained separately.
 

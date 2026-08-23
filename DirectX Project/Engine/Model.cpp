@@ -9,6 +9,7 @@
 #include "ResourceHeader.h"
 #include "PipeLineHeaders.h"
 #include "Texture.h"
+
 #include "tinyxml2.h"
 
 #include <filesystem>
@@ -95,41 +96,9 @@ void Model::BindCacheInfo()
 	}
 }
 
-std::optional<ModelAssetDescriptor> Model::ParseAssetDescriptor(const std::filesystem::path& descriptorPath)
+std::optional<dx::ModelAssetManifest> Model::ParseAssetDescriptor(const std::filesystem::path& descriptorPath)
 {
-	tinyxml2::XMLDocument document;
-	if (document.LoadFile(descriptorPath.string().c_str()) != tinyxml2::XML_SUCCESS)
-		return std::nullopt;
-	auto* root = document.FirstChildElement("ModelAsset");
-	if (!root || !root->Attribute("id"))
-		return std::nullopt;
-
-	ModelAssetDescriptor descriptor;
-	descriptor.assetId = Utils::StringToWString(root->Attribute("id"));
-	descriptor.descriptorPath = descriptorPath;
-	const auto parent = descriptorPath.parent_path();
-	if (auto* mesh = root->FirstChildElement("Mesh"); mesh && mesh->Attribute("path"))
-		descriptor.meshPath = parent / Utils::StringToWString(mesh->Attribute("path"));
-	if (auto* materialsNode = root->FirstChildElement("Materials");
-		materialsNode && materialsNode->Attribute("path"))
-		descriptor.materialPath = parent / Utils::StringToWString(materialsNode->Attribute("path"));
-	if (auto* animationsNode = root->FirstChildElement("Animations"))
-	{
-		for (auto* clip = animationsNode->FirstChildElement("Clip"); clip; clip = clip->NextSiblingElement("Clip"))
-		{
-			if (clip->Attribute("name") && clip->Attribute("path"))
-				descriptor.animations.push_back({Utils::StringToWString(clip->Attribute("name")),
-					parent / Utils::StringToWString(clip->Attribute("path"))});
-		}
-	}
-	if (auto* aliases = root->FirstChildElement("LegacyAliases"))
-	{
-		for (auto* alias = aliases->FirstChildElement("Alias"); alias; alias = alias->NextSiblingElement("Alias"))
-			if (alias->Attribute("name")) descriptor.legacyAliases.push_back(Utils::StringToWString(alias->Attribute("name")));
-	}
-	if (descriptor.meshPath.empty())
-		return std::nullopt;
-	return descriptor;
+	return dx::LoadModelAssetManifest(descriptorPath);
 }
 
 bool Model::ReadMaterial(const std::filesystem::path& filename)
@@ -296,24 +265,139 @@ bool Model::ReadAnimation(const std::filesystem::path& filename, const std::wstr
 	return true;
 }
 
-bool Model::ReadAsset(const ModelAssetDescriptor& descriptor)
+bool Model::ReadAsset(const dx::ModelAssetManifest& manifest)
 {
-	if (!ReadModel(descriptor.meshPath))
+	if (!ReadModel(manifest.meshPath))
 		return false;
-	if (!descriptor.materialPath.empty())
-		ReadMaterial(descriptor.materialPath);
-	for (const auto& animation : descriptor.animations)
+	if (!manifest.materialPath.empty())
+		ReadMaterial(manifest.materialPath);
+	for (const auto& animation : manifest.animations)
 	{
-		if (!ReadAnimation(animation.path, animation.name))
+		if (!ReadAnimation(animation.path, Utils::StringToWString(animation.name)))
 		{
 			ReportModelError(animation.path, "descriptor animation could not be loaded");
 			return false;
 		}
 	}
-	name = descriptor.assetId;
-	path = descriptor.descriptorPath.wstring();
+	name = Utils::StringToWString(manifest.assetId);
+	path = manifest.descriptorPath.wstring();
 	BindCacheInfo();
 	return true;
+}
+
+bool Model::CreateAnimationTexture()
+{
+	if (animations.empty() || bones.empty() || !Global::g_device)
+		return false;
+
+	const UINT boneCount = (std::min)(static_cast<UINT>(bones.size()),
+		static_cast<UINT>(MAX_MODEL_TRANSFORMS));
+	UINT maximumFrameCount = 1;
+	for (const auto& animation : animations)
+		if (animation)
+			maximumFrameCount = (std::max)(maximumFrameCount,
+				(std::min)(animation->frameCount, static_cast<UINT>(MAX_MODEL_KEYFRAMES)));
+
+	std::vector<Matrix> bindLocals(boneCount, Matrix::Identity);
+	for (UINT index = 0; index < boneCount; ++index)
+	{
+		const auto& bone = bones[index];
+		if (bone->parentIndex >= 0 && static_cast<UINT>(bone->parentIndex) < boneCount)
+			bindLocals[index] = bone->transform * bones[bone->parentIndex]->transform.Invert();
+		else
+			bindLocals[index] = bone->transform;
+	}
+
+	const std::size_t matricesPerClip = static_cast<std::size_t>(maximumFrameCount) * boneCount;
+	std::vector<Matrix> staging(matricesPerClip * animations.size(), Matrix::Identity);
+	for (UINT clipIndex = 0; clipIndex < animations.size(); ++clipIndex)
+	{
+		const auto& animation = animations[clipIndex];
+		if (!animation || animation->frameCount == 0)
+			continue;
+
+		const UINT frameCount = (std::min)(animation->frameCount,
+			static_cast<UINT>(MAX_MODEL_KEYFRAMES));
+		for (UINT frameIndex = 0; frameIndex < maximumFrameCount; ++frameIndex)
+		{
+			const UINT sourceFrame = (std::min)(frameIndex, frameCount - 1u);
+			std::vector<Matrix> globalTransforms(boneCount, Matrix::Identity);
+			for (UINT boneIndex = 0; boneIndex < boneCount; ++boneIndex)
+			{
+				const auto& bone = bones[boneIndex];
+				Matrix local = bindLocals[boneIndex];
+				const auto keyframe = animation->GetKeyframe(bone->name);
+				if (keyframe && sourceFrame < keyframe->transforms.size())
+				{
+					const auto& data = keyframe->transforms[sourceFrame];
+					local = Matrix::CreateScale(data.scale) *
+						Matrix::CreateFromQuaternion(data.rotation) *
+						Matrix::CreateTranslation(data.translation);
+				}
+
+				const Matrix parent = bone->parentIndex >= 0 &&
+					static_cast<UINT>(bone->parentIndex) < boneCount
+					? globalTransforms[bone->parentIndex] : Matrix::Identity;
+				globalTransforms[boneIndex] = local * parent;
+				staging[(static_cast<std::size_t>(clipIndex) * maximumFrameCount + frameIndex) * boneCount + boneIndex] =
+					bone->transform.Invert() * globalTransforms[boneIndex];
+			}
+		}
+	}
+
+	D3D11_TEXTURE2D_DESC textureDesc{};
+	textureDesc.Width = boneCount * 4u;
+	textureDesc.Height = maximumFrameCount;
+	textureDesc.ArraySize = static_cast<UINT>(animations.size());
+	textureDesc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+	textureDesc.Usage = D3D11_USAGE_IMMUTABLE;
+	textureDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+	textureDesc.MipLevels = 1;
+	textureDesc.SampleDesc.Count = 1;
+
+	const UINT rowPitch = boneCount * sizeof(Matrix);
+	const UINT slicePitch = rowPitch * maximumFrameCount;
+	std::vector<D3D11_SUBRESOURCE_DATA> subresources(animations.size());
+	for (UINT clipIndex = 0; clipIndex < animations.size(); ++clipIndex)
+	{
+		subresources[clipIndex].pSysMem = staging.data() +
+			static_cast<std::size_t>(clipIndex) * matricesPerClip;
+		subresources[clipIndex].SysMemPitch = rowPitch;
+		subresources[clipIndex].SysMemSlicePitch = slicePitch;
+	}
+
+	if (FAILED(Global::g_device->CreateTexture2D(&textureDesc, subresources.data(), animationTexture.GetAddressOf())))
+	{
+		animationTexture.Reset();
+		return false;
+	}
+
+	D3D11_SHADER_RESOURCE_VIEW_DESC viewDesc{};
+	viewDesc.Format = textureDesc.Format;
+	viewDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+	viewDesc.Texture2DArray.MipLevels = 1;
+	viewDesc.Texture2DArray.ArraySize = textureDesc.ArraySize;
+	if (FAILED(Global::g_device->CreateShaderResourceView(animationTexture.Get(), &viewDesc,
+		animationTextureSRV.GetAddressOf())))
+	{
+		animationTexture.Reset();
+		animationTextureSRV.Reset();
+		return false;
+	}
+	return true;
+}
+
+ID3D11ShaderResourceView* Model::GetAnimationTransformSRV()
+{
+	if (!HasAnimation())
+		return nullptr;
+	if (!animationTextureAttempted)
+	{
+		animationTextureAttempted = true;
+		if (!CreateAnimationTexture())
+			ReportModelError(path, "animation transform palette could not be created");
+	}
+	return animationTextureSRV.Get();
 }
 
 std::shared_ptr<Material> Model::GetMaterialByName(const std::wstring& materialName)
@@ -357,6 +441,9 @@ bool Model::Load(const std::wstring& requestedPath)
 	animations.clear();
 	root = nullptr;
 	defaultBoundingBox = nullptr;
+	animationTexture.Reset();
+	animationTextureSRV.Reset();
+	animationTextureAttempted = false;
 
 	std::filesystem::path source(requestedPath);
 	if (IsAssetDescriptorPath(source))

@@ -271,9 +271,6 @@
     <ClInclude Include="InstancingBuffer.h">
       <Filter>소스 파일\Graphics\Buffer</Filter>
     </ClInclude>
-    <ClInclude Include="ModelAnimator.h">
-      <Filter>소스 파일\Component\Rendering</Filter>
-    </ClInclude>
     <ClInclude Include="Light.h">
       <Filter>소스 파일\Component\Light</Filter>
     </ClInclude>
@@ -467,9 +464,6 @@
     </ClCompile>
     <ClCompile Include="InstancingBuffer.cpp">
       <Filter>소스 파일\Graphics\Buffer</Filter>
-    </ClCompile>
-    <ClCompile Include="ModelAnimator.cpp">
-      <Filter>소스 파일\Component\Rendering</Filter>
     </ClCompile>
     <ClCompile Include="Light.cpp">
       <Filter>소스 파일\Component\Light</Filter>

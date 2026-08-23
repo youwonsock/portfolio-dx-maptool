@@ -56,13 +56,3 @@ void RenderManager::PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc)
 {
 	if (shader) shader->PushInstancedKeyFrameData(desc);
 }
-
-void RenderManager::PushTweenData(const TweenDesc& desc)
-{
-	if (shader) shader->PushTweenData(desc);
-}
-
-void RenderManager::PushInstancedTweenData(const InstancedTweenDesc& desc)
-{
-	if (shader) shader->PushInstancedTweenData(desc);
-}

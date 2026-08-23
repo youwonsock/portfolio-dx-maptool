@@ -1,6 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
+
+#include "DXCore/MapDocument.h"
 
 enum class PortfolioEvidenceView : std::uint8_t
 {
@@ -18,7 +21,7 @@ enum class PortfolioEvidenceView : std::uint8_t
 	Count
 };
 
-inline const char* PortfolioEvidenceTitle(PortfolioEvidenceView view)
+inline std::string PortfolioEvidenceTitle(PortfolioEvidenceView view)
 {
 	switch (view)
 	{
@@ -32,7 +35,8 @@ inline const char* PortfolioEvidenceTitle(PortfolioEvidenceView view)
 	case PortfolioEvidenceView::NormalMapping: return "Tangent-space normal mapping";
 	case PortfolioEvidenceView::EnvironmentMapping: return "Environment mapping";
 	case PortfolioEvidenceView::DepthMapShadow: return "Depth-map shadow";
-	case PortfolioEvidenceView::SaveLoad: return "DXMP v2 save / load";
+	case PortfolioEvidenceView::SaveLoad:
+		return "DXMP v" + std::to_string(dx::MapDocument::CurrentVersion) + " save / load";
 	default: return "DX_MapTool";
 	}
 }

@@ -52,6 +52,19 @@ void ReportMapStatus(const std::string& message)
 	const std::wstring output = L"DX_MapTool: " + Utils::StringToWString(message) + L"\n";
 	OutputDebugStringW(output.c_str());
 }
+
+ImVec2 FileDialogMaxSize()
+{
+	return ImVec2(
+		static_cast<float>((std::max)(1, Global::g_windowWidth - 40)),
+		static_cast<float>((std::max)(1, Global::g_windowHeight - 40)));
+}
+
+ImVec2 FileDialogMinSize()
+{
+	const ImVec2 maxSize = FileDialogMaxSize();
+	return ImVec2((std::min)(820.0f, maxSize.x), (std::min)(520.0f, maxSize.y));
+}
 }
 
 
@@ -90,8 +103,10 @@ void Terrain::Init()
 
 void Terrain::Update()
 {
+	const bool imguiOwnsMouse = ImGui::GetCurrentContext() != nullptr &&
+		ImGui::GetIO().WantCaptureMouse;
 	{
-		if (InputManager::GetInstance().GetMouseState(0) > KeyState::UP)
+		if (InputManager::GetInstance().GetMouseState(0) > KeyState::UP && !imguiOwnsMouse)
 		{
 			auto& ray = CameraManager::GetInstance().GetMainCamera()->GetRay();
 			const auto pickHit = picking->FindPickFace(ray, leafNodeIndexList, spaceDivideTree->leafNodeMap);
@@ -180,7 +195,7 @@ void Terrain::PostUpdate()
 		}
 		if (ImGui::BeginMenu("View"))
 		{
-			ImGui::MenuItem("Portfolio evidence inspector", nullptr, &showEvidenceInspector);
+			ImGui::MenuItem("Debug View", nullptr, &showEvidenceInspector);
 			ImGui::EndMenu();
 		}
 		ImGui::EndMainMenuBar();
@@ -193,12 +208,13 @@ void Terrain::PostUpdate()
 			if (save)
 			{
 				const auto mapRoot = dx::AssetLocator::Instance().Root() / L"MapData";
-				ImGuiFileDialog::Instance()->OpenDialog("SaveMap", "Save DXMP v2", ".dxmap", mapRoot.string());
+				const std::string saveDialogTitle = "Save DXMP v" +
+					std::to_string(dx::MapDocument::CurrentVersion);
+				ImGuiFileDialog::Instance()->OpenDialog("SaveMap", saveDialogTitle,
+					".dxmap", mapRoot.string());
 
 				if (ImGuiFileDialog::Instance()->Display("SaveMap", ImGuiWindowFlags_NoCollapse,
-					ImVec2(820.0f, 520.0f),
-					ImVec2(static_cast<float>(Global::g_windowWidth - 40),
-						static_cast<float>(Global::g_windowHeight - 40))))
+					FileDialogMinSize(), FileDialogMaxSize()))
 				{
 					if (ImGuiFileDialog::Instance()->IsOk())
 					{
@@ -223,9 +239,7 @@ void Terrain::PostUpdate()
 
 				// display
 				if (ImGuiFileDialog::Instance()->Display("LoadMap", ImGuiWindowFlags_NoCollapse,
-					ImVec2(820.0f, 520.0f),
-					ImVec2(static_cast<float>(Global::g_windowWidth - 40),
-						static_cast<float>(Global::g_windowHeight - 40))))
+					FileDialogMinSize(), FileDialogMaxSize()))
 				{
 					// action if OK
 					if (ImGuiFileDialog::Instance()->IsOk())
@@ -359,7 +373,8 @@ bool Terrain::SaveMapData(const std::wstring& requestedPath)
 		return false;
 	}
 	currentMapPath = path;
-	statusMessage = "Saved DXMP v2: " + path.string();
+	statusMessage = "Saved DXMP v" + std::to_string(dx::MapDocument::CurrentVersion) +
+		": " + path.string();
 
 	auto heightPreview = path;
 	heightPreview.replace_extension(L".height-preview.png");
@@ -500,8 +515,11 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	preparedEvidenceView = PortfolioEvidenceView::Count;
 	evidenceFrame = 0;
 	statusMessage = document.migratedFromV1
-		? "Loaded legacy v1 map (next save writes DXMP v2)" :
-		(requestedPath.empty() ? "Created a new map" : "Loaded DXMP v2: " + path.string());
+		? "Loaded legacy v1 map (next save writes DXMP v" +
+		std::to_string(dx::MapDocument::CurrentVersion) + ")" :
+		(requestedPath.empty() ? "Created a new map" :
+		 "Loaded DXMP v" + std::to_string(dx::MapDocument::CurrentVersion) +
+		 ": " + path.string());
 	ready = true;
 	return true;
 }
@@ -675,7 +693,7 @@ void Terrain::DrawEvidenceInspector()
 	ImGui::SetNextWindowPos(ImVec2(16.0f, 40.0f), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(ImVec2(505.0f, 410.0f), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowBgAlpha(0.94f);
-	if (!ImGui::Begin("Portfolio evidence inspector", &showEvidenceInspector))
+	if (!ImGui::Begin("Debug View", &showEvidenceInspector))
 	{
 		ImGui::End();
 		ClearEvidenceDebug();
@@ -692,7 +710,7 @@ void Terrain::DrawEvidenceInspector()
 	if (ImGui::Button("Camera preset")) ApplyEvidenceCameraPreset();
 	ImGui::Separator();
 	ImGui::TextColored(ImVec4(0.20f, 0.92f, 1.00f, 1.0f), "%s",
-		PortfolioEvidenceTitle(evidenceView));
+		PortfolioEvidenceTitle(evidenceView).c_str());
 	DrawEvidenceDetails(evidenceView);
 	ImGui::Separator();
 	ImGui::Text("Frame %u / source: %s", evidenceFrame,

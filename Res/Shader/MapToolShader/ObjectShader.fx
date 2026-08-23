@@ -69,19 +69,29 @@ matrix LoadAnimationMatrix(int boneIndex, int currFrame, int animIndex)
     return curr;
 }
 
+matrix InterpolateAnimationMatrix(int boneIndex, int currFrame, int nextFrame,
+    int animIndex, float ratio)
+{
+    matrix current = LoadAnimationMatrix(boneIndex, currFrame, animIndex);
+    matrix next = LoadAnimationMatrix(boneIndex, nextFrame, animIndex);
+    return current + (next - current) * ratio;
+}
+
 matrix GetAnimationMatrix(VertexModel input)
 {
     int animIndex = Keyframes[input.instanceID].animIndex;
     int currFrame = Keyframes[input.instanceID].currentFrame;
+    int nextFrame = Keyframes[input.instanceID].nextFrame;
+    float ratio = Keyframes[input.instanceID].ratio;
     float totalWeight = dot(input.blendWeights, 1.0f);
     if (totalWeight <= 0.0001f)
-        return LoadAnimationMatrix(BoneIndex, currFrame, animIndex);
+        return InterpolateAnimationMatrix(BoneIndex, currFrame, nextFrame, animIndex, ratio);
 
     matrix result = 0;
-    result += LoadAnimationMatrix((int)input.blendIndices.x, currFrame, animIndex) * input.blendWeights.x;
-    result += LoadAnimationMatrix((int)input.blendIndices.y, currFrame, animIndex) * input.blendWeights.y;
-    result += LoadAnimationMatrix((int)input.blendIndices.z, currFrame, animIndex) * input.blendWeights.z;
-    result += LoadAnimationMatrix((int)input.blendIndices.w, currFrame, animIndex) * input.blendWeights.w;
+    result += InterpolateAnimationMatrix((int)input.blendIndices.x, currFrame, nextFrame, animIndex, ratio) * input.blendWeights.x;
+    result += InterpolateAnimationMatrix((int)input.blendIndices.y, currFrame, nextFrame, animIndex, ratio) * input.blendWeights.y;
+    result += InterpolateAnimationMatrix((int)input.blendIndices.z, currFrame, nextFrame, animIndex, ratio) * input.blendWeights.z;
+    result += InterpolateAnimationMatrix((int)input.blendIndices.w, currFrame, nextFrame, animIndex, ratio) * input.blendWeights.w;
     return result / totalWeight;
 }
 

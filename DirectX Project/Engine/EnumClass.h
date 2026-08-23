@@ -14,7 +14,6 @@ enum class ComponentType
 	MeshRenderer,
 	ModelRenderer,
 	Camera,
-	Animator,
 	Light,
 	Collider,
 

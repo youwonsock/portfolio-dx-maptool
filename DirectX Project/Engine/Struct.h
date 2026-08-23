@@ -104,38 +104,6 @@ struct KeyframeDesc
 	Vector2 padding;
 };
 
-struct TweenDesc
-{
-	float tweenDuration = 1.f;
-	float tweenRatio = 0.f;
-	float tweenSumTime = 0.f;
-	float padding = 0.f;
-
-	KeyframeDesc curr;
-	KeyframeDesc next;
-
-	TweenDesc()
-	{
-		curr.animIdx = 0;
-		next.animIdx = -1;
-	}
-
-	void ClearNextAnim()
-	{
-		next.animIdx = -1;
-		next.currentFrame = 0;
-		next.nextFrame = 0;
-		next.sumTime = 0;
-		tweenSumTime = 0;
-		tweenRatio = 0;
-	}
-};
-
-struct InstancedTweenDesc
-{
-	TweenDesc tweens[MAX_MODEL_INSTANCE];
-};
-
 struct InstancedKeyFrameDesc
 {
 	KeyframeDesc keyframes[MAX_MODEL_INSTANCE];

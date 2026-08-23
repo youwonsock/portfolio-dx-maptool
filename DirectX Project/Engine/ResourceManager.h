@@ -30,6 +30,9 @@ public:
 	template <typename T>
 	std::shared_ptr<T> Load(const std::wstring& key, const std::wstring& path, bool useResourcePath = true);
 
+	template <typename T>
+	std::shared_ptr<T> Reload(const std::wstring& key, const std::wstring& path, bool useResourcePath = true);
+
 	template<typename T>
 	void Add(const std::wstring& key, std::shared_ptr<T> object);
 
@@ -82,6 +85,21 @@ inline std::shared_ptr<T> ResourceManager::Load(const std::wstring& key, const s
 	resourceMap.insert({ key, resource });
 
 	return resource;
+}
+
+template<typename T>
+inline std::shared_ptr<T> ResourceManager::Reload(const std::wstring& key, const std::wstring& path,
+	bool useResourcePath)
+{
+	auto objectType = GetResourceType<T>();
+	auto& resourceMap = resourceMapArr[static_cast<size_t>(objectType)];
+	const std::wstring fullPath = ResolveResourcePath(path, useResourcePath);
+	auto replacement = std::make_shared<T>();
+	if (!replacement->Load(fullPath))
+		return nullptr;
+
+	resourceMap[key] = std::move(replacement);
+	return std::dynamic_pointer_cast<T>(resourceMap[key]);
 }
 
 template<typename T>

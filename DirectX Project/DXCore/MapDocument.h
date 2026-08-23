@@ -31,6 +31,7 @@ struct ObjectTransform
 struct MapObjectRecord
 {
     std::string assetId;
+    std::string animationClip;
     ObjectTransform transform;
 
     bool operator==(const MapObjectRecord&) const = default;
@@ -66,7 +67,7 @@ struct LegacyMapSources
 
 struct MapDocument
 {
-    static constexpr std::uint16_t CurrentVersion = 2;
+    static constexpr std::uint16_t CurrentVersion = 3;
 
     MapSettings settings;
     std::string baseTextureAssetId;

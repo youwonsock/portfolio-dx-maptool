@@ -2,16 +2,28 @@
 #include "Window.h"
 
 #include "StdHeader.h"
+#include <windowsx.h>
 
 Window* pWindow = nullptr;
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
 LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-	if(ImGui_ImplWin32_WndProcHandler(hWnd, message, wParam, lParam))
-		return true;
+	// Resize and non-client messages must reach Window before ImGui. ImGui's
+	// Win32 handler may consume messages, but it must not hide client-size changes.
+	LRESULT windowResult = -1;
+	if (pWindow && (message == WM_SIZE || message == WM_GETMINMAXINFO || message == WM_NCHITTEST))
+		windowResult = pWindow->MessageHandler(hWnd, message, wParam, lParam);
 
-	LRESULT hr = pWindow->MessageHandler(hWnd, message, wParam, lParam);
+	const bool imguiHandled = ImGui_ImplWin32_WndProcHandler(hWnd, message, wParam, lParam);
+	if (windowResult >= 0)
+		return windowResult;
+	if (imguiHandled)
+		return true;
+	if (message == WM_NCHITTEST && pWindow)
+		return DefWindowProc(hWnd, message, wParam, lParam);
+
+	LRESULT hr = pWindow ? pWindow->MessageHandler(hWnd, message, wParam, lParam) : -1;
 	if (hr > 1)
 		return hr;
 
@@ -32,16 +44,73 @@ LRESULT Window::MessageHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam
 	switch (msg)
 	{
 	case WM_SIZE:
-		if (SIZE_MINIMIZED == wParam)
-			break;
+	{
+		RECT clientRect{};
+		if (!GetClientRect(hWnd, &clientRect))
+			return 0;
 
-		// do something
+		const UINT width = clientRect.right > clientRect.left
+			? static_cast<UINT>(clientRect.right - clientRect.left) : 0u;
+		const UINT height = clientRect.bottom > clientRect.top
+			? static_cast<UINT>(clientRect.bottom - clientRect.top) : 0u;
+		if (wParam == SIZE_MINIMIZED || width == 0 || height == 0)
+		{
+			minimized = true;
+			return 0;
+		}
 
+		minimized = false;
+		if (resizeCallback)
+			resizeCallback(width, height);
+		return 0;
+	}
+	case WM_GETMINMAXINFO:
+	{
+		auto* minMaxInfo = reinterpret_cast<MINMAXINFO*>(lParam);
+		if (minMaxInfo)
+		{
+			RECT minimumClientRect{ 0, 0, 640, 360 };
+			AdjustWindowRectEx(&minimumClientRect, dwStyle, FALSE, dwExStyle);
+			minMaxInfo->ptMinTrackSize.x = minimumClientRect.right - minimumClientRect.left;
+			minMaxInfo->ptMinTrackSize.y = minimumClientRect.bottom - minimumClientRect.top;
+		}
+		return 0;
+	}
+	case WM_NCHITTEST:
+#ifndef _DEBUG
+		if (!IsZoomed(hWnd))
+		{
+			RECT windowRect{};
+			if (GetWindowRect(hWnd, &windowRect))
+			{
+				const POINT cursor{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
+				constexpr LONG resizeBorder = 8;
+				const bool left = cursor.x < windowRect.left + resizeBorder;
+				const bool right = cursor.x >= windowRect.right - resizeBorder;
+				const bool top = cursor.y < windowRect.top + resizeBorder;
+				const bool bottom = cursor.y >= windowRect.bottom - resizeBorder;
 
+				if (left && top) return HTTOPLEFT;
+				if (right && top) return HTTOPRIGHT;
+				if (left && bottom) return HTBOTTOMLEFT;
+				if (right && bottom) return HTBOTTOMRIGHT;
+				if (left) return HTLEFT;
+				if (right) return HTRIGHT;
+				if (top) return HTTOP;
+				if (bottom) return HTBOTTOM;
+				return HTCLIENT;
+			}
+		}
+#endif
 		break;
 	}
 
 	return -1;
+}
+
+void Window::SetResizeCallback(ResizeCallback callback)
+{
+	resizeCallback = std::move(callback);
 }
 
 void Window::SetRegisterClassWindow(HINSTANCE hInstance)
@@ -75,10 +144,10 @@ void Window::SetWindow(const WCHAR* title, DWORD width, DWORD height)
 	dwExStyle = WS_EX_APPWINDOW | WS_EX_WINDOWEDGE;
 	dwStyle |= WS_VISIBLE;
 #else // release
-	dwStyle = WS_POPUPWINDOW;
+	dwStyle = WS_POPUPWINDOW | WS_THICKFRAME | WS_MAXIMIZEBOX;
 	dwExStyle = WS_EX_TOPMOST;
 #endif
-	RECT rc = { 0, 0, dwWindowWidth, dwWindowHeight };
+	RECT rc = { 0, 0, static_cast<LONG>(dwWindowWidth), static_cast<LONG>(dwWindowHeight) };
 	AdjustWindowRectEx(&rc, dwStyle, FALSE, dwExStyle); // adjust window size
 
 	// create window

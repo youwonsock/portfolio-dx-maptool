@@ -68,7 +68,13 @@ void Camera::UpdateViewMatrix()
 	viewMatrix = GetTransform()->GetWorldMatrix().Invert();
 
 	if (projectionType == ProjectionType::Perspective)
-		projectionMatrix = XMMatrixPerspectiveFovLH(XMConvertToRadians(45.0f), Global::g_windowWidth / Global::g_windowHeight, nearRange, farRange);
+	{
+		const float aspectRatio = Global::g_windowHeight > 0
+			? static_cast<float>(Global::g_windowWidth) /
+			static_cast<float>(Global::g_windowHeight) : 1.0f;
+		projectionMatrix = XMMatrixPerspectiveFovLH(
+			XMConvertToRadians(45.0f), aspectRatio, nearRange, farRange);
+	}
 	else
 		projectionMatrix = Matrix::CreateOrthographic(8, 6, 0.1f, 1000.0f);
 }

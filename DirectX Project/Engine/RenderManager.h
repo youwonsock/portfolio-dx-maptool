@@ -25,8 +25,6 @@ public:
 	void PushBoneData(const BoneDesc& desc);
 	void PushKeyframeData(const KeyframeDesc& desc);
 	void PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc);
-	void PushTweenData(const TweenDesc& desc);
-	void PushInstancedTweenData(const InstancedTweenDesc& desc);
 
 private:
 	std::shared_ptr<Shader> shader;

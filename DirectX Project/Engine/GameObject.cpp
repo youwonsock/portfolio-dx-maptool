@@ -151,12 +151,6 @@ std::shared_ptr<ModelRenderer> GameObject::GetModelRenderer()
 	return std::static_pointer_cast<ModelRenderer>(fixedComponent);
 }
 
-std::shared_ptr<ModelAnimator> GameObject::GetModelAnimator()
-{
-	auto& fixedComponent = componentArr[(UINT)ComponentType::Animator];
-	return std::static_pointer_cast<ModelAnimator>(fixedComponent);
-}
-
 std::shared_ptr<Light> GameObject::GetLight()
 {
 	auto& fixedComponent = componentArr[(UINT)ComponentType::Light];

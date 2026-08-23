@@ -9,4 +9,3 @@
 #include "Light.h"
 
 #include "ModelRenderer.h"
-#include "ModelAnimator.h"

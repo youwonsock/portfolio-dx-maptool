@@ -1,26 +1,16 @@
 #pragma once
 
+#include "DXCore/ModelAssetManifest.h"
+
+#include <wrl/client.h>
+
 struct ModelBone;
 struct ModelMesh;
 struct ModelAnimation;
 struct Cube;
 class Material;
-
-struct ModelAnimationAsset
-{
-	std::wstring name;
-	std::filesystem::path path;
-};
-
-struct ModelAssetDescriptor
-{
-	std::wstring assetId;
-	std::filesystem::path descriptorPath;
-	std::filesystem::path meshPath;
-	std::filesystem::path materialPath;
-	std::vector<ModelAnimationAsset> animations;
-	std::vector<std::wstring> legacyAliases;
-};
+struct ID3D11Texture2D;
+struct ID3D11ShaderResourceView;
 
 class Model : public std::enable_shared_from_this<Model>, public ResourceBase
 {
@@ -32,8 +22,12 @@ private:
 	std::vector<std::shared_ptr<ModelAnimation>> animations;
 
 	std::shared_ptr<Cube> defaultBoundingBox = nullptr;
+	Microsoft::WRL::ComPtr<ID3D11Texture2D> animationTexture;
+	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> animationTextureSRV;
+	bool animationTextureAttempted = false;
 private:
 	void BindCacheInfo();
+	bool CreateAnimationTexture();
 
 public:
 	Model();
@@ -44,8 +38,8 @@ public:
 	bool ReadMaterial(const std::filesystem::path& filename);
 	bool ReadModel(const std::filesystem::path& filename);
 	bool ReadAnimation(const std::filesystem::path& filename, const std::wstring& clipName = L"");
-	bool ReadAsset(const ModelAssetDescriptor& descriptor);
-	static std::optional<ModelAssetDescriptor> ParseAssetDescriptor(const std::filesystem::path& descriptorPath);
+	bool ReadAsset(const dx::ModelAssetManifest& manifest);
+	static std::optional<dx::ModelAssetManifest> ParseAssetDescriptor(const std::filesystem::path& descriptorPath);
 
 	UINT GetMaterialCount() { return static_cast<UINT>(materials.size()); }
 	std::vector<std::shared_ptr<Material>>& GetMaterials() { return materials; }
@@ -66,6 +60,7 @@ public:
 	std::vector<std::shared_ptr<ModelAnimation>>& GetAnimations() { return animations; }
 	std::shared_ptr<ModelAnimation> GetAnimationByIndex(UINT index) { return (index < 0 || index >= animations.size()) ? nullptr : animations[index]; }
 	std::shared_ptr<ModelAnimation> GetAnimationByName(const std::wstring& name);
+	ID3D11ShaderResourceView* GetAnimationTransformSRV();
 
 	std::shared_ptr<Cube> GetBoundingBox();
 

@@ -16,17 +16,21 @@ private:
 
 	Viewport viewport;
 	bool vSync = false;
+	bool renderReady = false;
+	bool resizePending = false;
 
 	Color clearColor = { 0.5f, 0.5f, 0.5f, 1.0f };
 private:
 	void CreateDevice();						  
 	void CreateSwapChain(int wWidth, int wHeight);
-	void CreateViewPort(int width, int height, int topLeftX, int topLeftY, int minDepth, int maxDepth);
-	void CreateRenderTargetView();
-	void CreateDepthStencilView();
+	void CreateViewPort(float width, float height, float topLeftX, float topLeftY, float minDepth, float maxDepth);
+	bool CreateRenderTargetView();
+	bool CreateDepthStencilView(UINT width, UINT height);
 
 public:
 	void Init(bool enableVSync = false);
+	bool Resize(UINT width, UINT height);
+	bool IsReadyForRender() const { return renderReady; }
 	void PreRender();
 	bool PostRender();
 	bool Release();

@@ -3,38 +3,113 @@
 
 #include "Material.h"
 #include "Model.h"
+#include "ModelAnimation.h"
 #include "ModelMesh.h"
-#include "Transform.h"
 #include "Shader.h"
 #include "VertexBuffer.h"
 #include "IndexBuffer.h"
 #include "InstancingBuffer.h"
-
-#include "ModelAnimation.h"
 #include "GameObject.h"
-#include "Figure.h"
+#include "Transform.h"
 
-ModelRenderer::ModelRenderer(std::shared_ptr<Shader> shader) : Component(ComponentType::ModelRenderer), shader(shader)
+#include <cmath>
+
+ModelRenderer::ModelRenderer(std::shared_ptr<Shader> shader)
+	: Component(ComponentType::ModelRenderer), shader(std::move(shader))
 {
-	keyframeDesc.speed = rand() % 2 + 1;
-	keyframeDesc.currentFrame = rand() % 40;
+	keyframeDesc.speed = 1.0f;
+	keyframeDesc.currentFrame = 0;
+	keyframeDesc.nextFrame = 0;
+	keyframeDesc.ratio = 0.0f;
+	keyframeDesc.sumTime = 0.0f;
 }
 
-ModelRenderer::~ModelRenderer()
+ModelRenderer::~ModelRenderer() = default;
+
+void ModelRenderer::SelectDefaultAnimation(bool restart)
 {
+	if (!model || model->GetAnimationCount() == 0)
+	{
+		currentAnimationName.clear();
+		keyframeDesc.animIdx = 0;
+		if (restart)
+		{
+			keyframeDesc.currentFrame = 0;
+			keyframeDesc.nextFrame = 0;
+			keyframeDesc.ratio = 0.0f;
+			keyframeDesc.sumTime = 0.0f;
+		}
+		return;
+	}
+
+	const auto first = model->GetAnimationByIndex(0);
+	if (!first)
+		return;
+	currentAnimationName = first->name;
+	keyframeDesc.animIdx = 0;
+	if (restart)
+	{
+		keyframeDesc.currentFrame = 0;
+		keyframeDesc.nextFrame = first->frameCount > 1 ? 1 : 0;
+		keyframeDesc.ratio = 0.0f;
+		keyframeDesc.sumTime = 0.0f;
+	}
 }
 
 void ModelRenderer::SetModel(std::shared_ptr<Model> model)
 {
-	this->model = model;
+	const std::wstring previousAnimation = currentAnimationName;
+	this->model = std::move(model);
+	keyframeDesc.speed = 1.0f;
+	animationLoop = true;
 
-	this->owner.lock()->GetTransform()->SetDefaultBoundingBox(model->GetBoundingBox());
-
-	const auto& materials = model->GetMaterials();
-	for (const auto& material : materials)
+	if (!this->model)
 	{
-		material->SetShader(shader);
+		currentAnimationName.clear();
+		return;
 	}
+
+	if (const auto ownerObject = owner.lock())
+		ownerObject->GetTransform()->SetDefaultBoundingBox(this->model->GetBoundingBox());
+
+	for (const auto& material : this->model->GetMaterials())
+		if (material)
+			material->SetShader(shader);
+
+	if (!previousAnimation.empty() &&
+		PlayAnimation(previousAnimation, true, 1.0f, true))
+		return;
+	SelectDefaultAnimation(true);
+}
+
+bool ModelRenderer::PlayAnimation(const std::wstring& clipName, bool loop,
+	float speed, bool restart)
+{
+	if (!model || speed <= 0.0f)
+		return false;
+
+	for (UINT index = 0; index < model->GetAnimationCount(); ++index)
+	{
+		const auto animation = model->GetAnimationByIndex(index);
+		if (!animation || animation->name != clipName)
+			continue;
+
+		const bool changed = currentAnimationName != animation->name ||
+			keyframeDesc.animIdx != static_cast<int>(index);
+		currentAnimationName = animation->name;
+		keyframeDesc.animIdx = static_cast<int>(index);
+		keyframeDesc.speed = speed;
+		animationLoop = loop;
+		if (restart || changed)
+		{
+			keyframeDesc.currentFrame = 0;
+			keyframeDesc.nextFrame = animation->frameCount > 1 ? 1 : 0;
+			keyframeDesc.ratio = 0.0f;
+			keyframeDesc.sumTime = 0.0f;
+		}
+		return true;
+	}
+	return false;
 }
 
 InstanceID ModelRenderer::GetInstanceID() const
@@ -45,204 +120,103 @@ InstanceID ModelRenderer::GetInstanceID() const
 
 void ModelRenderer::RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer)
 {
-	if (model == nullptr)
+	if (!model)
 		return;
 
-	if (pass == 1) // use animation
+	if (pass == 1 || pass == 3)
 	{
-		if (texture == nullptr)
-			CreateTexture();
-
-		shader->GetSRV("TransformMap")->SetResource(textureSRV.Get());
+		const auto transformSRV = model->GetAnimationTransformSRV();
+		if (transformSRV)
+			shader->GetSRV("TransformMap")->SetResource(transformSRV);
 	}
 
-	const auto& meshes = model->GetMeshes();
-	for (auto& mesh : meshes)
+	for (auto& mesh : model->GetMeshes())
 	{
 		if (mesh->material)
 			mesh->material->Update();
 
-		// BoneIndex
 		shader->GetScalar("BoneIndex")->SetInt(mesh->boneIndex);
-		 
 		mesh->vertexBuffer->PushData();
 		mesh->indexBuffer->PushData();
-
 		instancingBuffer->PushData();
-
-		shader->DrawIndexedInstanced(0, pass, mesh->indexBuffer->GetIndexCount(), instancingBuffer->GetDataCount());
+		shader->DrawIndexedInstanced(0, pass, mesh->indexBuffer->GetIndexCount(),
+			instancingBuffer->GetDataCount());
 	}
 }
 
 void ModelRenderer::Render()
 {
-	if (model == nullptr)
+	if (!model)
 		return;
 
-	if (pass == 1) // use animation
+	if (pass == 1 || pass == 3)
 	{
-		if (texture == nullptr)
-			CreateTexture();
-
-		UpdateKeyframeDesc();
-		shader->PushKeyframeData(keyframeDesc);
-
-		shader->GetSRV("TransformMap")->SetResource(textureSRV.Get());
+		const auto transformSRV = model->GetAnimationTransformSRV();
+		if (transformSRV)
+		{
+			shader->PushKeyframeData(keyframeDesc);
+			shader->GetSRV("TransformMap")->SetResource(transformSRV);
+		}
 	}
 
-	// Transform
-	auto world = GetTransform()->GetWorldMatrix();
-	shader->PushTransformData(TransformDesc{ world });
-
-	const auto& meshes = model->GetMeshes();
-	for (auto& mesh : meshes)
+	shader->PushTransformData(TransformDesc{GetTransform()->GetWorldMatrix()});
+	for (auto& mesh : model->GetMeshes())
 	{
 		if (mesh->material)
 			mesh->material->Update();
 
-		// BoneIndex
 		shader->GetScalar("BoneIndex")->SetInt(mesh->boneIndex);
-
-		UINT stride = mesh->vertexBuffer->GetStride();
-		UINT offset = mesh->vertexBuffer->GetOffset();
-
-		Global::g_immediateContext->IASetVertexBuffers(0, 1, mesh->vertexBuffer->GetVertexBuffer().GetAddressOf(), &stride, &offset);
-		Global::g_immediateContext->IASetIndexBuffer(mesh->indexBuffer->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
-
+		const UINT stride = mesh->vertexBuffer->GetStride();
+		const UINT offset = mesh->vertexBuffer->GetOffset();
+		Global::g_immediateContext->IASetVertexBuffers(0, 1,
+			mesh->vertexBuffer->GetVertexBuffer().GetAddressOf(), &stride, &offset);
+		Global::g_immediateContext->IASetIndexBuffer(
+			mesh->indexBuffer->GetIndexBuffer().Get(), DXGI_FORMAT_R32_UINT, 0);
 		shader->DrawIndexed(0, pass, mesh->indexBuffer->GetIndexCount(), 0, 0);
 	}
 }
 
+void ModelRenderer::Update()
+{
+	UpdateKeyframeDesc();
+}
+
 void ModelRenderer::UpdateKeyframeDesc()
 {
-	KeyframeDesc& desc = keyframeDesc;
-
-	desc.sumTime += TimeManager::GetInstance().GetDeltaTime();
-
-	std::shared_ptr<ModelAnimation> currentAnim = model->GetAnimationByIndex(desc.animIdx);
-	if (currentAnim && currentAnim->frameCount > 0 && currentAnim->frameRate > 0.f && desc.speed > 0.f)
-	{
-		desc.currentFrame %= currentAnim->frameCount;
-		desc.nextFrame = (desc.currentFrame + 1) % currentAnim->frameCount;
-		const float timePerFrame = 1.f / (currentAnim->frameRate * desc.speed * 0.5f);
-
-		while (desc.sumTime >= timePerFrame)
-		{
-			desc.sumTime -= timePerFrame;
-			desc.currentFrame = (desc.currentFrame + 1) % currentAnim->frameCount;
-			desc.nextFrame = (desc.currentFrame + 1) % currentAnim->frameCount;
-		}
-
-		desc.ratio = desc.sumTime / timePerFrame;
-	}
-}
-
-void ModelRenderer::CreateTexture()
-{
-	if (model->GetAnimationCount() == 0)
+	if (!model || model->GetAnimationCount() == 0)
 		return;
 
-	animTransforms.resize(model->GetAnimationCount());
-	for (UINT i = 0; i < model->GetAnimationCount(); ++i)
-		CreateAnimationTransform(i);
-
-	//create Texture
+	if (keyframeDesc.animIdx < 0 ||
+		static_cast<UINT>(keyframeDesc.animIdx) >= model->GetAnimationCount())
 	{
-		D3D11_TEXTURE2D_DESC desc;
-		ZeroMemory(&desc, sizeof(D3D11_TEXTURE2D_DESC));
-		desc.Width = MAX_MODEL_TRANSFORMS * 4; // matrix 4x4 = 64 bytes
-		desc.Height = MAX_MODEL_KEYFRAMES;
-		desc.ArraySize = model->GetAnimationCount();
-		desc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT; // 16 bytes
-		desc.Usage = D3D11_USAGE_IMMUTABLE;
-		desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-		desc.MipLevels = 1;
-		desc.SampleDesc.Count = 1;
-
-		const UINT dataSize = MAX_MODEL_TRANSFORMS * sizeof(Matrix);
-		const UINT pageSize = dataSize * MAX_MODEL_KEYFRAMES;
-		void* mallocPtr = malloc(pageSize * model->GetAnimationCount());
-
-		for (UINT c = 0; c < model->GetAnimationCount(); ++c)
-		{
-			UINT startOffset = c * pageSize;
-			BYTE* pageStartPtr = static_cast<BYTE*>(mallocPtr) + startOffset;
-
-			for (UINT i = 0; i < MAX_MODEL_KEYFRAMES; ++i)
-			{
-				void* ptr = pageStartPtr + dataSize * i;
-				memcpy(ptr, animTransforms[c].transforms[i].data(), dataSize);
-			}
-		}
-
-		std::vector<D3D11_SUBRESOURCE_DATA> subResources(model->GetAnimationCount());
-
-		for (UINT i = 0; i < model->GetAnimationCount(); ++i)
-		{
-			void* ptr = (BYTE*)mallocPtr + (pageSize * i);
-			subResources[i].pSysMem = ptr;
-			subResources[i].SysMemPitch = dataSize;
-			subResources[i].SysMemSlicePitch = pageSize;
-		}
-
-		HRESULT hr = Global::g_device->CreateTexture2D(&desc, subResources.data(), texture.GetAddressOf());
-		if (FAILED(hr))
-			Utils::ShowErrorMessage(hr);
-
-		free(mallocPtr);
+		SelectDefaultAnimation(true);
 	}
 
-	//create SRV
-	{
-		D3D11_SHADER_RESOURCE_VIEW_DESC desc;
-		ZeroMemory(&desc, sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC));
-		desc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
-		desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-		desc.Texture2DArray.MipLevels = 1;
-		desc.Texture2DArray.ArraySize = model->GetAnimationCount();
+	const auto animation = model->GetAnimationByIndex(static_cast<UINT>(keyframeDesc.animIdx));
+	if (!animation || animation->frameCount == 0 || animation->frameRate <= 0.0f || keyframeDesc.speed <= 0.0f)
+		return;
 
-		HRESULT hr = Global::g_device->CreateShaderResourceView(texture.Get(), &desc, textureSRV.GetAddressOf());
-		if (FAILED(hr))
-			Utils::ShowErrorMessage(hr);
+	const float timePerFrame = 1.0f / (animation->frameRate * keyframeDesc.speed);
+	const float framePosition = static_cast<float>(keyframeDesc.currentFrame) +
+		(keyframeDesc.sumTime + TimeManager::GetInstance().GetDeltaTime()) / timePerFrame;
+	const float lastFrame = static_cast<float>(animation->frameCount - 1u);
+
+	if (animationLoop)
+	{
+		float wrappedPosition = std::fmod(framePosition, static_cast<float>(animation->frameCount));
+		if (wrappedPosition < 0.0f)
+			wrappedPosition += static_cast<float>(animation->frameCount);
+		keyframeDesc.currentFrame = static_cast<UINT>(wrappedPosition);
+		keyframeDesc.nextFrame = (keyframeDesc.currentFrame + 1u) % animation->frameCount;
+		keyframeDesc.ratio = wrappedPosition - static_cast<float>(keyframeDesc.currentFrame);
+		keyframeDesc.sumTime = keyframeDesc.ratio * timePerFrame;
 	}
-}
-
-void ModelRenderer::CreateAnimationTransform(UINT index)
-{
-	std::shared_ptr<ModelAnimation> animation = model->GetAnimationByIndex(index);
-	std::vector<Matrix> globalTransforms(MAX_MODEL_TRANSFORMS, Matrix::Identity);
-
-	const UINT frameCount = (std::min)(animation->frameCount, static_cast<UINT>(MAX_MODEL_KEYFRAMES));
-	const UINT boneCount = (std::min)(model->GetBoneCount(), static_cast<UINT>(MAX_MODEL_TRANSFORMS));
-	for (UINT i = 0; i < frameCount; ++i)
+	else
 	{
-		for (UINT j = 0; j < boneCount; ++j)
-		{
-			std::shared_ptr<ModelBone> bone = model->GetBoneByIndex(j);
-			Matrix matAnimation;
-
-			std::shared_ptr<ModelKeyframe> frame = animation->GetKeyframe(bone->name);
-			if (frame != nullptr)
-			{
-				ModelKeyframeData& data = frame->transforms[i];
-
-				Matrix S, R, T;
-
-				S = Matrix::CreateScale(data.scale);
-				R = Matrix::CreateFromQuaternion(data.rotation);
-				T = Matrix::CreateTranslation(data.translation);
-
-				matAnimation = S * R * T;
-			}
-			else
-			{
-				matAnimation = Matrix::Identity;
-			}
-
-			const int parentIndex = bone->parentIndex;
-			const Matrix parent = parentIndex >= 0 ? globalTransforms[parentIndex] : Matrix::Identity;
-			globalTransforms[j] = matAnimation * parent;
-			animTransforms[index].transforms[i][j] = bone->transform.Invert() * globalTransforms[j];
-		}
+		const float clampedPosition = (std::min)(framePosition, lastFrame);
+		keyframeDesc.currentFrame = static_cast<UINT>(clampedPosition);
+		keyframeDesc.nextFrame = keyframeDesc.currentFrame;
+		keyframeDesc.ratio = clampedPosition - static_cast<float>(keyframeDesc.currentFrame);
+		keyframeDesc.sumTime = keyframeDesc.ratio * timePerFrame;
 	}
 }

@@ -49,8 +49,6 @@ public:
 	void PushBoneData(const BoneDesc& desc);
 	void PushKeyframeData(const KeyframeDesc& desc);
 	void PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc);
-	void PushTweenData(const TweenDesc& desc);
-	void PushInstancedTweenData(const InstancedTweenDesc& desc);
 	void PushShadowData(const ShadowDesc& desc);
 
 	// resource base override
@@ -72,8 +70,6 @@ private:
 	std::shared_ptr<ConstantBuffer<MaterialDesc>> materialBuffer					= nullptr;
 	std::shared_ptr<ConstantBuffer<BoneDesc>> boneBuffer							= nullptr;
 	std::shared_ptr<ConstantBuffer<KeyframeDesc>> keyframeBuffer					= nullptr;
-	std::shared_ptr<ConstantBuffer<TweenDesc>> tweenBuffer							= nullptr;
-	std::shared_ptr<ConstantBuffer<InstancedTweenDesc>> instancedTweenBuffer		= nullptr;
 	std::shared_ptr<ConstantBuffer<InstancedKeyFrameDesc>> instancedKeyframeBuffer	= nullptr;
 	std::shared_ptr<ConstantBuffer<ShadowDesc>> shadowBuffer						= nullptr;
 
@@ -83,8 +79,6 @@ private:
 	ComPtr<ID3DX11EffectConstantBuffer> materialEffectBuffer			= nullptr;
 	ComPtr<ID3DX11EffectConstantBuffer> boneEffectBuffer				= nullptr;
 	ComPtr<ID3DX11EffectConstantBuffer> keyframeEffectBuffer			= nullptr;
-	ComPtr<ID3DX11EffectConstantBuffer> tweenEffectBuffer				= nullptr;
-	ComPtr<ID3DX11EffectConstantBuffer> instancedTweenEffectBuffer		= nullptr;
 	ComPtr<ID3DX11EffectConstantBuffer> instancedKeyframeEffectBuffer	= nullptr;
 	ComPtr<ID3DX11EffectConstantBuffer> shadowEffectBuffer				= nullptr;
 
@@ -94,8 +88,6 @@ private:
 	MaterialDesc materialDesc;
 	BoneDesc boneDesc;
 	KeyframeDesc keyframeDesc;
-	TweenDesc tweenDesc;
-	InstancedTweenDesc instancedTweenDesc;
 	InstancedKeyFrameDesc instancedKeyframeDesc;
 	ShadowDesc shadowDesc;
 };

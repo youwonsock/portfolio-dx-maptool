@@ -30,6 +30,7 @@ constexpr std::uint32_t TexturesSection = MakeFourCC('T', 'X', 'T', 'R');
 constexpr std::uint32_t HeightsSection = MakeFourCC('H', 'G', 'H', 'T');
 constexpr std::uint32_t SplatSection = MakeFourCC('S', 'P', 'L', 'T');
 constexpr std::uint32_t ObjectsSection = MakeFourCC('O', 'B', 'J', 'S');
+constexpr std::uint32_t ObjectAnimationsSection = MakeFourCC('O', 'A', 'N', 'M');
 constexpr std::uint64_t MaxSectionSize = 768ull * 1024ull * 1024ull;
 constexpr std::uint64_t MaxObjects = 1'000'000ull;
 constexpr float DegreesToRadians = 0.017453292519943295769f;
@@ -176,6 +177,7 @@ bool HasValidPayload(const MapDocument& document)
     return std::all_of(document.objects.begin(), document.objects.end(), [&](const MapObjectRecord& object)
     {
         return !object.assetId.empty() && validString(object.assetId) &&
+            object.animationClip.size() <= 128u &&
             IsFinite(object.transform.position) && IsFinite(object.transform.rotationRadians) &&
             IsFinite(object.transform.scale) && object.transform.scale.x > 0.0f &&
             object.transform.scale.y > 0.0f && object.transform.scale.z > 0.0f;
@@ -295,7 +297,8 @@ MapLoadResult LoadV2(BinaryReader& reader)
     std::uint32_t sectionCount = 0;
     if (!reader.Read(version) || !reader.Read(endian) || !reader.Read(sectionCount))
         return {reader.Result(), {}};
-    if (version != MapDocument::CurrentVersion || endian != EndianMarker || sectionCount > 64u)
+    if ((version != 2u && version != MapDocument::CurrentVersion) ||
+        endian != EndianMarker || sectionCount > 64u)
         return {Failure(BinaryError::InvalidFormat, "unsupported DXMP header", reader.Offset()), {}};
 
     std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> sections;
@@ -326,7 +329,9 @@ MapLoadResult LoadV2(BinaryReader& reader)
     const auto* heightBytes = required(HeightsSection);
     const auto* splatBytes = required(SplatSection);
     const auto* objectBytes = required(ObjectsSection);
-    if (!(settingsBytes && textureBytes && heightBytes && splatBytes && objectBytes))
+    const auto* animationBytes = required(ObjectAnimationsSection);
+    if (!(settingsBytes && textureBytes && heightBytes && splatBytes && objectBytes) ||
+        (version >= 3u && !animationBytes))
         return {Failure(BinaryError::InvalidFormat, "DXMP is missing a required section", reader.Offset()), {}};
 
     BufferReader settings(*settingsBytes);
@@ -367,6 +372,23 @@ MapLoadResult LoadV2(BinaryReader& reader)
         }
     }
 
+    if (version >= 3u)
+    {
+        BufferReader animations(*animationBytes);
+        std::uint32_t animationCount = 0;
+        bool hasAnimations = animations.Read(animationCount) && animationCount == count;
+        if (hasAnimations)
+        {
+            for (auto& object : document.objects)
+                hasAnimations = animations.ReadString(object.animationClip) &&
+                    object.animationClip.size() <= 128u && hasAnimations;
+        }
+        if (!hasAnimations || !animations.Error().empty())
+            return {Failure(BinaryError::InvalidFormat,
+                            animations.Error().empty() ? "invalid object animation section" : animations.Error(),
+                            reader.Offset()), {}};
+    }
+
     const std::string sectionError = !textures.Error().empty() ? textures.Error() :
         !heights.Error().empty() ? heights.Error() : !splat.Error().empty() ? splat.Error() : objects.Error();
     if (!sectionError.empty())
@@ -386,7 +408,7 @@ bool WriteSection(BinaryWriter& writer, std::uint32_t id, const BufferWriter& se
            writer.WriteBytes(section.data.data(), size);
 }
 
-BinaryWriteResult WriteV2(const std::filesystem::path& path, const MapDocument& document)
+BinaryWriteResult WriteV3(const std::filesystem::path& path, const MapDocument& document)
 {
     BinaryWriter writer(path);
     if (!writer.IsOpen())
@@ -420,14 +442,20 @@ BinaryWriteResult WriteV2(const std::filesystem::path& path, const MapDocument& 
         objects.Write(object.transform.scale);
     }
 
-    constexpr std::uint32_t sectionCount = 5;
+    BufferWriter animations;
+    animations.Write(static_cast<std::uint32_t>(document.objects.size()));
+    for (const auto& object : document.objects)
+        animations.WriteString(object.animationClip);
+
+    constexpr std::uint32_t sectionCount = 6;
     if (!writer.Write(Magic) || !writer.Write(MapDocument::CurrentVersion) ||
         !writer.Write(EndianMarker) || !writer.Write(sectionCount) ||
         !WriteSection(writer, SettingsSection, settings) ||
         !WriteSection(writer, TexturesSection, textures) ||
         !WriteSection(writer, HeightsSection, heights) ||
         !WriteSection(writer, SplatSection, splat) ||
-        !WriteSection(writer, ObjectsSection, objects) || !writer.Flush())
+        !WriteSection(writer, ObjectsSection, objects) ||
+        !WriteSection(writer, ObjectAnimationsSection, animations) || !writer.Flush())
         return writer.Result();
     return {};
 }
@@ -494,7 +522,7 @@ MapSaveResult MapDocument::Save(const std::filesystem::path& path) const
     std::filesystem::remove(temporary, error);
     error.clear();
 
-    auto writeResult = WriteV2(temporary, *this);
+    auto writeResult = WriteV3(temporary, *this);
     if (!writeResult)
     {
         std::filesystem::remove(temporary, error);

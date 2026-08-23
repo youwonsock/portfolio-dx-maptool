@@ -16,15 +16,12 @@ private:
 	std::shared_ptr<Model>	model;
 	UINT8					pass = 0;
 
-	std::vector<AnimTransform> animTransforms;
-	ComPtr<ID3D11Texture2D> texture;
-	ComPtr<ID3D11ShaderResourceView> textureSRV;
-
 	KeyframeDesc keyframeDesc;
+	std::wstring currentAnimationName;
+	bool animationLoop = true;
 
 private:
-	void CreateTexture();
-	void CreateAnimationTransform(UINT index);
+	void SelectDefaultAnimation(bool restart);
 
 public: 
 	ModelRenderer(std::shared_ptr<Shader> shader);
@@ -32,6 +29,9 @@ public:
 
 	void SetModel(std::shared_ptr<Model> model);
 	void SetPass(UINT8 pass) { this->pass = pass; }
+	bool PlayAnimation(const std::wstring& clipName, bool loop = true,
+		float speed = 1.0f, bool restart = true);
+	const std::wstring& GetCurrentAnimationName() const { return currentAnimationName; }
 
 	KeyframeDesc& GetKeyFrameDesc() { return keyframeDesc; }
 	InstanceID GetInstanceID() const;
@@ -41,6 +41,7 @@ public:
 	void RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer);
 	void UpdateKeyframeDesc();
 
+	virtual void Update() override;
 	virtual void Render() override;
 };
 

@@ -1,4 +1,6 @@
+#ifndef DXCORE_TINYXML2
 #include "pch.h"
+#endif
 
 /*
 Original code by Lee Thomason (www.grinninglizard.com)

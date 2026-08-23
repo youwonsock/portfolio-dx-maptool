@@ -17,10 +17,14 @@ Engine::Engine(EngineDesc& desc)
 
 bool Engine::EngineInit()
 {
-	window = std::make_shared<Window>();
 	graphics = std::make_shared<Graphics>();
 
 	graphics->Init(vSync);
+	window->SetResizeCallback([this](UINT width, UINT height)
+	{
+		if (graphics)
+			graphics->Resize(width, height);
+	});
 
 	// Init Manager
 	{
@@ -108,6 +112,9 @@ bool Engine::EngineUpdate()
 
 bool Engine::EngineRender()
 {
+	if (!graphics->IsReadyForRender())
+		return true;
+
 	graphics->PreRender();
 
 	if (app != nullptr)
@@ -181,6 +188,12 @@ void Engine::Run()
 			});
 			if (!fixedUpdateSucceeded)
 				break;
+
+			if (window->IsMinimized() || !graphics->IsReadyForRender())
+			{
+				WaitMessage();
+				continue;
+			}
 
 			if (!EngineRender())
 			{

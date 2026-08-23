@@ -4,33 +4,40 @@
 #include "DXCore/Presentation.h"
 #include "ExLib.h"
 
-void Graphics::CreateViewPort(int width, int height, int topLeftX, int topLeftY, int minDepth, int maxDepth)
+void Graphics::CreateViewPort(float width, float height, float topLeftX, float topLeftY, float minDepth, float maxDepth)
 {
     viewport.SetViewport(width, height, topLeftX, topLeftY, minDepth, maxDepth);
 }
 
-void Graphics::CreateRenderTargetView()
+bool Graphics::CreateRenderTargetView()
 {
     // get back buffer
     ComPtr<ID3D11Texture2D> pBackBuffer;
     HRESULT hr = pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)pBackBuffer.ReleaseAndGetAddressOf()); 
 
     if (FAILED(hr))
+    {
         Utils::ShowErrorMessage(hr);
+		return false;
+	}
 
     // set render target view
     hr = pDevice->CreateRenderTargetView(pBackBuffer.Get(), NULL, pRenderTargetView.ReleaseAndGetAddressOf()); 
     if (FAILED(hr))
+    {
         Utils::ShowErrorMessage(hr);
+		return false;
+	}
+	return true;
 }
 
-void Graphics::CreateDepthStencilView()
+bool Graphics::CreateDepthStencilView(UINT width, UINT height)
 {
     // set depth stencil description
 	D3D11_TEXTURE2D_DESC depthStencilDesc; 
 	ZeroMemory(&depthStencilDesc, sizeof(D3D11_TEXTURE2D_DESC)); 
-	depthStencilDesc.Width = Global::g_windowWidth; 
-	depthStencilDesc.Height = Global::g_windowHeight; 
+	depthStencilDesc.Width = width;
+	depthStencilDesc.Height = height;
 	depthStencilDesc.MipLevels = 1; 
 	depthStencilDesc.ArraySize = 1; 
 	depthStencilDesc.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; 
@@ -44,7 +51,10 @@ void Graphics::CreateDepthStencilView()
 	// create depth stencil buffer
 	HRESULT hr = pDevice->CreateTexture2D(&depthStencilDesc, NULL, pDepthStencilBuffer.ReleaseAndGetAddressOf()); 
 	if (FAILED(hr))
+	{
         Utils::ShowErrorMessage(hr);
+		return false;
+	}
 
 	// set depth stencil view description
 	D3D11_DEPTH_STENCIL_VIEW_DESC depthStencilViewDesc; 
@@ -56,7 +66,11 @@ void Graphics::CreateDepthStencilView()
 	// create depth stencil view
 	hr = pDevice->CreateDepthStencilView(pDepthStencilBuffer.Get(), &depthStencilViewDesc, pDepthStencilView.ReleaseAndGetAddressOf()); 
 	if (FAILED(hr))
+	{
         Utils::ShowErrorMessage(hr);
+		return false;
+	}
+	return true;
 }
 
 void Graphics::CreateDevice()
@@ -125,17 +139,77 @@ void Graphics::CreateSwapChain(int wWidth, int wHeight)
 void Graphics::Init(bool enableVSync)
 {
 	vSync = enableVSync;
+	renderReady = false;
+	resizePending = false;
     CreateDevice();
     CreateSwapChain( Global::g_windowWidth, Global::g_windowHeight);
 
-    CreateRenderTargetView();
-    CreateDepthStencilView();
+	if (!CreateRenderTargetView() ||
+		!CreateDepthStencilView(static_cast<UINT>(Global::g_windowWidth), static_cast<UINT>(Global::g_windowHeight)))
+	{
+		resizePending = true;
+		return;
+	}
 
-    CreateViewPort(Global::g_windowWidth, Global::g_windowHeight, 0, 0, 0.0f, 1.0f);
+    CreateViewPort(static_cast<float>(Global::g_windowWidth), static_cast<float>(Global::g_windowHeight), 0.0f, 0.0f, 0.0f, 1.0f);
+	renderReady = true;
+}
+
+bool Graphics::Resize(UINT width, UINT height)
+{
+	if (width == 0 || height == 0)
+	{
+		renderReady = false;
+		resizePending = true;
+		return false;
+	}
+	if (!pSwapChain || !pDevice || !pImmediateContext)
+	{
+		resizePending = true;
+		return false;
+	}
+	if (renderReady && !resizePending &&
+		static_cast<UINT>(Global::g_windowWidth) == width &&
+		static_cast<UINT>(Global::g_windowHeight) == height)
+	{
+		return true;
+	}
+
+	renderReady = false;
+	pImmediateContext->OMSetRenderTargets(0, nullptr, nullptr);
+	pImmediateContext->Flush();
+	pRenderTargetView.Reset();
+	pDepthStencilView.Reset();
+	pDepthStencilBuffer.Reset();
+
+	const HRESULT resizeResult = pSwapChain->ResizeBuffers(
+		0, width, height, DXGI_FORMAT_UNKNOWN, 0);
+	if (FAILED(resizeResult))
+	{
+		OutputDebugStringW((L"ResizeBuffers failed: " + std::to_wstring(resizeResult) + L"\n").c_str());
+		resizePending = true;
+		return false;
+	}
+
+	if (!CreateRenderTargetView() || !CreateDepthStencilView(width, height))
+	{
+		resizePending = true;
+		return false;
+	}
+
+	CreateViewPort(static_cast<float>(width), static_cast<float>(height), 0.0f, 0.0f, 0.0f, 1.0f);
+	Global::g_windowWidth = static_cast<int>(width);
+	Global::g_windowHeight = static_cast<int>(height);
+	resizePending = false;
+	renderReady = true;
+	return true;
 }
 
 void Graphics::PreRender()
 {
+	if (!renderReady)
+		return;
+
     pImmediateContext->OMSetRenderTargets(1, pRenderTargetView.GetAddressOf(), pDepthStencilView.Get());
     pImmediateContext->ClearRenderTargetView(pRenderTargetView.Get(), (float*)&clearColor);
     pImmediateContext->ClearDepthStencilView(pDepthStencilView.Get(), D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
@@ -146,6 +220,9 @@ void Graphics::PreRender()
 
 bool Graphics::PostRender()
 {
+	if (!renderReady)
+		return true;
+
 	const HRESULT result = pSwapChain->Present(dx::PresentSyncInterval(vSync), 0);
 	if (FAILED(result))
 	{
@@ -181,6 +258,8 @@ bool Graphics::HasDebugErrors() const
 
 bool Graphics::Release()
 {
+	renderReady = false;
+	resizePending = false;
 	const bool hadErrors = HasDebugErrors();
 	if (pImmediateContext)
 	{

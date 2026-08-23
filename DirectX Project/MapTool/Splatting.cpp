@@ -14,6 +14,19 @@ std::filesystem::path ResolveTexture(const std::string& assetId)
 		return *path;
 	return dx::AssetLocator::Instance().Root() / std::filesystem::path(assetId);
 }
+
+ImVec2 SplattingFileDialogMaxSize()
+{
+	return ImVec2(
+		static_cast<float>((std::max)(1, Global::g_windowWidth - 40)),
+		static_cast<float>((std::max)(1, Global::g_windowHeight - 40)));
+}
+
+ImVec2 SplattingFileDialogMinSize()
+{
+	const ImVec2 maxSize = SplattingFileDialogMaxSize();
+	return ImVec2((std::min)(820.0f, maxSize.x), (std::min)(520.0f, maxSize.y));
+}
 }
 
 void Splatting::TillingTexture(Vector3 centerPos, float brushSize,
@@ -104,9 +117,7 @@ void Splatting::ShowUI()
 			textureRoot.string());
 	}
 	if (ImGuiFileDialog::Instance()->Display("SplatLayerFile", ImGuiWindowFlags_NoCollapse,
-		ImVec2(820.0f, 520.0f),
-		ImVec2(static_cast<float>(Global::g_windowWidth - 40),
-			static_cast<float>(Global::g_windowHeight - 40))))
+		SplattingFileDialogMinSize(), SplattingFileDialogMaxSize()))
 	{
 		if (ImGuiFileDialog::Instance()->IsOk() && tillingTexNum >= 0 && tillingTexNum < 4)
 		{
