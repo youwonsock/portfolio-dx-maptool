@@ -46,9 +46,13 @@ public:
 
 private:
 	void ReadObjectModelNameList();
-	std::shared_ptr<Model> LoadAssetModel(const std::string& assetId);
+	std::shared_ptr<Model> LoadAssetModel(const std::string& assetId, bool allowLegacy = false);
+	std::shared_ptr<GameObject> CreateObject(const std::string& assetId,
+		const dx::ObjectTransform& transform, const std::wstring& objectName,
+		const std::string& animationClip, bool allowLegacy = false);
 	bool AddObject(const std::string& assetId, const dx::ObjectTransform& transform,
-		const std::wstring& objectName = L"", const std::string& animationClip = {});
+		const std::wstring& objectName = L"", const std::string& animationClip = {},
+		bool allowLegacy = false);
 	bool ReloadModelAfterAnimationImport(const std::string& assetId, std::string& errorMessage);
 	bool ResolveModelDirectory(const std::string& modelName,
 		std::filesystem::path& modelDirectory, std::string& errorMessage) const;
@@ -66,11 +70,13 @@ public:
 	void ShowObjectUI();
 	
 	bool Save(std::wstring sceneFilePath);
-	bool Load(std::wstring sceneFilePath);
+	bool Load(std::wstring sceneFilePath, bool allowLegacy = false);
 	std::vector<dx::MapObjectRecord> ExportRecords() const;
-	bool ImportRecords(const std::vector<dx::MapObjectRecord>& records);
+	bool ImportRecords(const std::vector<dx::MapObjectRecord>& records,
+		bool allowLegacy = false);
 
-	void Init(std::wstring sceneFilePath);
+	bool Init(std::wstring sceneFilePath, bool allowLegacy = false);
+	void Release();
 
 	ObjectManager();
 	~ObjectManager();

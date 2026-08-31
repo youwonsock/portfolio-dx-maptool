@@ -21,7 +21,7 @@ public:
 	std::shared_ptr<Camera> GetMainCamera() const;
 	std::shared_ptr<Camera> GetCamera(std::wstring name) const;
 
-	void Init();
+	bool Init();
 	void Update();
 	void FixedUpdate();
 	void PostUpdate();

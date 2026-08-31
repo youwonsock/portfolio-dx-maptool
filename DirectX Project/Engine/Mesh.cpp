@@ -6,13 +6,25 @@
 #include "Geometry.hpp"
 #include "GeometryHelper.h"
 
-void Mesh::CreateBuffers()
+bool Mesh::InitBuffers()
 {
+	if (!Global::g_device || !geometry || geometry->GetVertices().empty() || geometry->GetIndices().empty())
+		return false;
 	vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(geometry->GetVertices());
+	if (!vertexBuffer->Init(geometry->GetVertices()))
+	{
+		vertexBuffer.reset();
+		return false;
+	}
 
 	indexBuffer = std::make_shared<IndexBuffer>();
-	indexBuffer->CreateIndexBuffer(geometry->GetIndices());
+	if (!indexBuffer->Init(geometry->GetIndices()))
+	{
+		indexBuffer.reset();
+		vertexBuffer.reset();
+		return false;
+	}
+	return true;
 }
 
 Mesh::Mesh() : ResourceBase(ResourceType::Mesh)
@@ -23,32 +35,34 @@ Mesh::~Mesh()
 {
 }
 
-void Mesh::CreateCube()
+bool Mesh::CreateCube()
 {
 	geometry = std::make_shared<Geometry<VertexTextureNormalTangentData>>();
 	GeometryHelper::CreateCube(geometry);
-	CreateBuffers();
+	return InitBuffers();
 }
 
-void Mesh::CreateSphere()
+bool Mesh::CreateSphere()
 {
 	geometry = std::make_shared<Geometry<VertexTextureNormalTangentData>>();
 	GeometryHelper::CreateSphere(geometry);
-	CreateBuffers();
+	return InitBuffers();
 }
 
-void Mesh::CreateGrid(UINT sizeX, UINT sizeY)
+bool Mesh::CreateGrid(UINT sizeX, UINT sizeY)
 {
+	if (sizeX == 0 || sizeY == 0)
+		return false;
 	geometry = std::make_shared<Geometry<VertexTextureNormalTangentData>>();
 	GeometryHelper::CreateGrid(geometry, sizeX, sizeY);
-	CreateBuffers();
+	return InitBuffers();
 }
 
-void Mesh::CreateRactangle()
+bool Mesh::CreateRactangle()
 {
 	geometry = std::make_shared<Geometry<VertexTextureNormalTangentData>>();
 	GeometryHelper::CreateRectangle(geometry);
-	CreateBuffers();
+	return InitBuffers();
 }
 
 void Mesh::SetVertexBuffer(std::shared_ptr<VertexBuffer> vertexBuffer)

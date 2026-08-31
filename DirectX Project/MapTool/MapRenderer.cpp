@@ -9,13 +9,23 @@
 // map renderer의 skybox와 환경 매핑은 skybox 오브젝트로 이전 하고,
 // shadow는 manager를 만들거나 ShadowRenderer를 만들어 이전하자.
 
-void MapRenderer::Init(const Cube& terrainBounds)
+bool MapRenderer::Init(const Cube& terrainBounds)
 {
+	Release();
 	terrainShader = ResourceManager::GetInstance().Get<Shader>(L"MapToolShader");
 	objectShader = ResourceManager::GetInstance().Get<Shader>(L"ObjectShader");
+	if (!terrainShader || !objectShader)
+	{
+		Release();
+		return false;
+	}
 
 	transformDesc.World = Matrix::Identity;
-	terrainShader->PushTransformData(transformDesc);
+	if (!terrainShader->PushTransformData(transformDesc))
+	{
+		Release();
+		return false;
+	}
 
 	lightDesc.ambient = Vector4(0.65f);
 	lightDesc.diffuse = Vector4(0.95f);
@@ -25,42 +35,85 @@ void MapRenderer::Init(const Cube& terrainBounds)
 
 
 	skyboxShader = ResourceManager::GetInstance().Load<Shader>(L"SkyboxShader", L"Shader/MapToolShader/SkyBox.fx");
+	if (!skyboxShader)
+	{
+		Release();
+		return false;
+	}
 	cubemapTexture = std::make_shared<Texture>();
 	const auto cubemapPath = dx::AssetLocator::Instance().Resolve("ENV_FantasySky_01");
 	if (!cubemapPath || !cubemapTexture->LoadCubemapTexture(cubemapPath->wstring()))
 	{
-		const std::wstring resolved = cubemapPath ? cubemapPath->wstring() : L"<unresolved>";
-		const std::wstring message = L"Missing cubemap asset [ENV_FantasySky_01] at " + resolved +
-			L"; using generated fallback cubemap\n";
-		OutputDebugStringW(message.c_str());
-		cubemapTexture->CreateCubemapTexture(4, 4);
+		OutputDebugStringW(L"Missing or invalid cubemap asset [ENV_FantasySky_01]\n");
+		Release();
+		return false;
 	}
 
 
 	cubemapSRV = skyboxShader->GetSRV("CubeMapTexture");
-	HRESULT hr = cubemapSRV->SetResource(cubemapTexture->GetShaderResourceView().Get());
+	if (!cubemapSRV || FAILED(cubemapSRV->SetResource(cubemapTexture->GetShaderResourceView().Get())))
+	{
+		Release();
+		return false;
+	}
 
 	box = ResourceManager::GetInstance().Get<Mesh>(L"Cube");
 
 	// A sphere exposes a continuous range of reflection vectors, making the
 	// cubemap contribution visually verifiable from a single editor view.
 	mappingMesh = ResourceManager::GetInstance().Get<Mesh>(L"Sphere");
+	if (!box || !mappingMesh)
+	{
+		Release();
+		return false;
+	}
 
-	depthMapShadow.Init(terrainBounds, lightDesc.direction);
+	if (!depthMapShadow.Init(terrainBounds, lightDesc.direction))
+	{
+		Release();
+		return false;
+	}
 	SetNormalMappingEnabled(normalMappingEnabled);
 	SetShadowEnabled(shadowEnabled);
+	return true;
+}
+
+void MapRenderer::Release()
+{
+	if (terrainShader)
+		if (auto diffuse = terrainShader->GetSRV("DiffuseMap"))
+			diffuse->SetResource(nullptr);
+	if (cubemapSRV)
+		cubemapSRV->SetResource(nullptr);
+	if (terrainShader)
+		if (auto shadow = terrainShader->GetSRV("ShadowMap"))
+			shadow->SetResource(nullptr);
+	if (objectShader)
+		if (auto shadow = objectShader->GetSRV("ShadowMap"))
+			shadow->SetResource(nullptr);
+	depthMapShadow.Release();
+	cubemapSRV.Reset();
+	cubemapTexture.reset();
+	skyboxShader.reset();
+	terrainShader.reset();
+	objectShader.reset();
+	box.reset();
+	mappingMesh.reset();
 }
 
 void MapRenderer::Render()
 {
-	if (!environmentMappingEnabled || !mappingMesh || !skyboxShader || !cubemapTexture)
+	if (!environmentMappingEnabled || !mappingMesh || !skyboxShader || !cubemapTexture ||
+		!Global::g_immediateContext || !mappingMesh->GetVertexBuffer() ||
+		!mappingMesh->GetIndexBuffer() || !mappingMesh->GetVertexBuffer()->GetVertexBuffer() ||
+		!mappingMesh->GetIndexBuffer()->GetIndexBuffer())
 		return;
 
 	// Reflective/refractive marker for the editor's environment-mapping preview.
 	transformDesc.World = Matrix::CreateScale(Vector3(4.0f)) *
 		Matrix::CreateTranslation(Vector3(28.0f, 14.0f, -18.0f));
-	skyboxShader->PushTransformData(transformDesc);
-
+	if (!skyboxShader->PushTransformData(transformDesc))
+		return;
 	UINT stride = mappingMesh->GetVertexBuffer()->GetStride();
 	UINT offset = mappingMesh->GetVertexBuffer()->GetOffset();
 	Global::g_immediateContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
@@ -71,33 +124,49 @@ void MapRenderer::Render()
 	skyboxShader->DrawIndexed(0, 1, mappingMesh->GetIndexBuffer()->GetIndexCount());
 }
 
-void MapRenderer::BeginShadow(const Cube& terrainBounds)
+bool MapRenderer::BeginShadow(const Cube& terrainBounds)
 {
-	depthMapShadow.Update(terrainBounds, lightDesc.direction);
-	depthMapShadow.renderTarget.Begin();
+	if (!terrainShader || !objectShader || !depthMapShadow.Update(terrainBounds, lightDesc.direction))
+		return false;
+	if (!depthMapShadow.renderTarget.Begin())
+		return false;
 
-	terrainShader->PushGlobalData(depthMapShadow.lightView, depthMapShadow.lightProj);
-	objectShader->PushGlobalData(depthMapShadow.lightView, depthMapShadow.lightProj);
+	if (!terrainShader->PushGlobalData(depthMapShadow.lightView, depthMapShadow.lightProj) ||
+		!objectShader->PushGlobalData(depthMapShadow.lightView, depthMapShadow.lightProj))
+	{
+		depthMapShadow.renderTarget.End();
+		return false;
+	}
+	return true;
 }
 
-void MapRenderer::EndShadow()
+bool MapRenderer::EndShadow()
 {
+	const auto mainCamera = CameraManager::GetInstance().GetMainCamera();
+	if (!terrainShader || !objectShader || !depthMapShadow.renderTarget.textureSRV || !mainCamera)
+	{
+		depthMapShadow.renderTarget.End();
+		return false;
+	}
 	depthMapShadow.renderTarget.End();
 
 	ShadowDesc desc;
 	desc.shadowViewProjection = depthMapShadow.shadowMatrix;
-	terrainShader->PushShadowData(desc);
-	objectShader->PushShadowData(desc);
+	if (!terrainShader->PushShadowData(desc) || !objectShader->PushShadowData(desc))
+		return false;
 
-	terrainShader->GetSRV("ShadowMap")->SetResource(depthMapShadow.renderTarget.textureSRV.Get());
-	objectShader->GetSRV("ShadowMap")->SetResource(depthMapShadow.renderTarget.textureSRV.Get() );
+	if (auto shadow = terrainShader->GetSRV("ShadowMap");
+		!shadow || FAILED(shadow->SetResource(depthMapShadow.renderTarget.textureSRV.Get())))
+		return false;
+	if (auto shadow = objectShader->GetSRV("ShadowMap");
+		!shadow || FAILED(shadow->SetResource(depthMapShadow.renderTarget.textureSRV.Get())))
+		return false;
 
 	// set view, proj again (temp)
-	view = CameraManager::GetInstance().GetMainCamera()->viewMatrix;
-	proj = CameraManager::GetInstance().GetMainCamera()->projectionMatrix;
+	view = mainCamera->viewMatrix;
+	proj = mainCamera->projectionMatrix;
 
-	terrainShader->PushGlobalData(view, proj);
-	objectShader->PushGlobalData(view, proj);
+	return terrainShader->PushGlobalData(view, proj) && objectShader->PushGlobalData(view, proj);
 }
 
 Camera* MapRenderer::GetShadowCamera()
@@ -119,20 +188,25 @@ void MapRenderer::SetNormalMappingEnabled(bool enabled)
 {
 	normalMappingEnabled = enabled;
 	if (objectShader)
-		objectShader->GetScalar("EnableNormalMapping")->SetBool(enabled);
+		if (auto value = objectShader->GetScalar("EnableNormalMapping"))
+			value->SetBool(enabled);
 }
 
 void MapRenderer::SetShadowEnabled(bool enabled)
 {
 	shadowEnabled = enabled;
 	if (terrainShader)
-		terrainShader->GetScalar("EnableDepthShadow")->SetBool(enabled);
+		if (auto value = terrainShader->GetScalar("EnableDepthShadow"))
+			value->SetBool(enabled);
 	if (objectShader)
-		objectShader->GetScalar("EnableDepthShadow")->SetBool(enabled);
+		if (auto value = objectShader->GetScalar("EnableDepthShadow"))
+			value->SetBool(enabled);
 }
 
 void MapRenderer::Update()
 {
+	if (!terrainShader || !objectShader || !skyboxShader || !CameraManager::GetInstance().GetMainCamera())
+		return;
 	view = CameraManager::GetInstance().GetMainCamera()->viewMatrix;
 	proj = CameraManager::GetInstance().GetMainCamera()->projectionMatrix;
 
@@ -161,4 +235,5 @@ MapRenderer::MapRenderer()
 
 MapRenderer::~MapRenderer()
 {
+	Release();
 }

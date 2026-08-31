@@ -2,16 +2,27 @@
 #include "SkyBox.h"
 #include "DXCore/AssetLocator.h"
 
+SkyBox::SkyBox()
+{
+}
+
 void SkyBox::Render()
 {
+	if (!shader || !texture || !skyMesh || !skyMesh->GetVertexBuffer() ||
+		!skyMesh->GetIndexBuffer() || !skyMesh->GetVertexBuffer()->GetVertexBuffer() ||
+		!skyMesh->GetIndexBuffer()->GetIndexBuffer() || !Global::g_immediateContext ||
+		!CameraManager::GetInstance().GetMainCamera())
+		return;
 	Matrix view  = CameraManager::GetInstance().GetMainCamera()->viewMatrix;
 	Matrix proj = CameraManager::GetInstance().GetMainCamera()->projectionMatrix;
 
-	shader->PushGlobalData(view, proj);
+	if (!shader->PushGlobalData(view, proj))
+		return;
 
 	TransformDesc transformDesc;
 	transformDesc.World = Matrix::Identity;
-	shader->PushTransformData(transformDesc);
+	if (!shader->PushTransformData(transformDesc))
+		return;
 
 	UINT stride = skyMesh->GetVertexBuffer()->GetStride();
 	UINT offset = skyMesh->GetVertexBuffer()->GetOffset();
@@ -25,20 +36,48 @@ void SkyBox::Render()
 
 }
 
-SkyBox::SkyBox()
+bool SkyBox::Init()
 {
+	Release();
 	shader = ResourceManager::GetInstance().Load<Shader>(L"SkyboxShader", L"Shader/MapToolShader/SkyBox.fx");
+	if (!shader)
+		return false;
 	texture = std::make_shared<Texture>();
 	const auto cubemapPath = dx::AssetLocator::Instance().Resolve("ENV_FantasySky_01");
 	if (!cubemapPath || !texture->LoadCubemapTexture(cubemapPath->wstring()))
-		texture->CreateCubemapTexture(4, 4);
-
+	{
+		Release();
+		return false;
+	}
 	skyMesh = ResourceManager::GetInstance().Get<Mesh>(L"Cube");
+	if (!skyMesh)
+	{
+		Release();
+		return false;
+	}
 
 	ComPtr<ID3DX11EffectShaderResourceVariable> cubemapSRV = shader->GetSRV("CubeMapTexture");
-	HRESULT hr = cubemapSRV->SetResource(texture->GetShaderResourceView().Get());
+	if (!cubemapSRV || FAILED(cubemapSRV->SetResource(texture->GetShaderResourceView().Get())))
+	{
+		Release();
+		return false;
+	}
+	return true;
 }
 
 SkyBox::~SkyBox()
 {
+	Release();
+}
+
+void SkyBox::Release()
+{
+	if (shader)
+	{
+		if (auto srv = shader->GetSRV("CubeMapTexture"))
+			srv->SetResource(nullptr);
+	}
+	texture.reset();
+	skyMesh.reset();
+	shader.reset();
 }

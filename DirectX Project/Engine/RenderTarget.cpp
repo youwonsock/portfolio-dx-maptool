@@ -1,16 +1,27 @@
 #include "pch.h"
 #include "RenderTarget.h"
 
-HRESULT RenderTarget::Create(float width, float height)
-{
-	HRESULT hr;
+#include <cmath>
+#include <limits>
 
-	Set(0, 0, width, height);
+bool RenderTarget::Init(float width, float height)
+{
+	Release();
+	if (!std::isfinite(width) || !std::isfinite(height) || width < 1.0f || height < 1.0f ||
+		width > static_cast<float>((std::numeric_limits<UINT>::max)()) ||
+		height > static_cast<float>((std::numeric_limits<UINT>::max)()) ||
+		std::floor(width) != width || std::floor(height) != height || !Global::g_device)
+		return false;
+	HRESULT hr;
+	const UINT targetWidth = static_cast<UINT>(width);
+	const UINT targetHeight = static_cast<UINT>(height);
+
+	Set(0, 0, static_cast<float>(targetWidth), static_cast<float>(targetHeight));
 
 	D3D11_TEXTURE2D_DESC textureDesc;
 	ZeroMemory(&textureDesc, sizeof(textureDesc));
-	textureDesc.Width = width;
-	textureDesc.Height = height;
+	textureDesc.Width = targetWidth;
+	textureDesc.Height = targetHeight;
 	textureDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
 	textureDesc.MipLevels = 1;
 	textureDesc.ArraySize = 1;
@@ -24,33 +35,41 @@ HRESULT RenderTarget::Create(float width, float height)
 	hr = Global::g_device->CreateTexture2D(&textureDesc, nullptr, texture.ReleaseAndGetAddressOf());
 	if (FAILED(hr))
 	{
-		return hr;
+		Release();
+		return false;
 	}
 
 	hr = Global::g_device->CreateShaderResourceView(texture.Get(), nullptr, textureSRV.ReleaseAndGetAddressOf());
 	if (FAILED(hr))
 	{
-		return hr;
+		Release();
+		return false;
 	}
 
 	hr = Global::g_device->CreateRenderTargetView(texture.Get(), nullptr, renderTargetView.GetAddressOf());
 	if (FAILED(hr))
 	{
-		return hr;
+		Release();
+		return false;
 	}
 
-	hr = UpdateDepthStencilView(width, height);
+	hr = UpdateDepthStencilView(targetWidth, targetHeight);
 	if (FAILED(hr))
 	{
-		return hr;
+		Release();
+		return false;
 	}
 
-	return hr;
+	return true;
 }
 
 HRESULT RenderTarget::UpdateDepthStencilView(UINT width, UINT height)
 {
 	HRESULT hr;
+	if (width == 0 || height == 0 || !Global::g_device)
+		return E_INVALIDARG;
+	depthStencilView.Reset();
+	depthStencilviewSRV.Reset();
 
 	viewport.SetWidth(width);
 	viewport.SetHeight(height);
@@ -109,8 +128,10 @@ void RenderTarget::Set(float topLeftX, float topLeftY, float width, float height
 	projectionMat = Matrix::CreatePerspectiveOffCenter(topLeftX, topLeftX + width, topLeftY, topLeftY + height, 0.1f, 1000.0f);
 }
 
-void RenderTarget::Begin()
+bool RenderTarget::Begin()
 {
+	if (!Global::g_immediateContext || !renderTargetView || !depthStencilView)
+		return false;
 	// store old render target
 	numViewports = 1;
 	Global::g_immediateContext->RSGetViewports(&numViewports, oldViewport);
@@ -132,10 +153,26 @@ void RenderTarget::Begin()
 	Global::g_immediateContext->OMSetRenderTargets(1, renderTargetView.GetAddressOf(), depthStencilView.Get());
 
 	viewport.RSSetViewport();
+	return true;
+}
+
+void RenderTarget::Release()
+{
+	depthStencilView.Reset();
+	depthStencilviewSRV.Reset();
+	renderTargetView.Reset();
+	texture.Reset();
+	textureSRV.Reset();
+	oldRenderTarget.Reset();
+	oldDepthStencilviewSRV.Reset();
+	numViewports = 0;
+	projectionMat = Matrix::Identity;
 }
 
 void RenderTarget::End()
 {
+	if (!Global::g_immediateContext || numViewports == 0)
+		return;
 	ComPtr<ID3D11RenderTargetView> pRTV = nullptr;
 	ComPtr<ID3D11DepthStencilView> pDSV = nullptr;
 	Global::g_immediateContext->OMSetRenderTargets(1, pRTV.GetAddressOf(), pDSV.Get());
@@ -148,6 +185,7 @@ void RenderTarget::End()
 
 	oldRenderTarget.Reset();
 	oldDepthStencilviewSRV.Reset();
+	numViewports = 0;
 }
 
 RenderTarget::RenderTarget()
@@ -161,4 +199,5 @@ RenderTarget::RenderTarget()
 
 RenderTarget::~RenderTarget()
 {
+	Release();
 }

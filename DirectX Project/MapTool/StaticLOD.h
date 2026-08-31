@@ -20,15 +20,15 @@ private:
 	void GetLodSubIndex(std::shared_ptr<SectionNode> pNode);
 	void GetLodType(std::shared_ptr<SectionNode> pNode);
 	float GetExpansionRatio(Vector3 center);
-	void ComputeStaticLodIndex();
+	bool ComputeStaticLodIndex();
 
 	//create index data, index buffer
-	void CreateIndexBuffer(std::shared_ptr<LODData>& pNode);
+	bool InitIndexBuffer(std::shared_ptr<LODData>& pNode);
 	DWORD GetIndexCount(DWORD data, DWORD cellNum);
 public:
-	void SetLod(DWORD width, DWORD numDepth);
+	bool Init(DWORD width, DWORD numDepth);
 	void Prepare(const std::vector<std::shared_ptr<SectionNode>>& nodes);
-	std::shared_ptr<IndexBuffer>& GetLodIndexBuffer(std::shared_ptr<SectionNode>& pNode);
+	std::shared_ptr<IndexBuffer> GetLodIndexBuffer(const std::shared_ptr<SectionNode>& pNode) const;
 
 	void Release();
 };

@@ -21,10 +21,10 @@ private:
 	std::array<KeyObjMap, static_cast<size_t>(ResourceType::RecourcesCount)> resourceMapArr;
 
 private:
-	void CreateDefaultMesh();
+	bool InitDefaultResources();
 	std::wstring ResolveResourcePath(const std::wstring& path, bool useResourcePath) const;
 public:
-	void Init();
+	bool Init();
 	void Release();
 
 	template <typename T>
@@ -34,7 +34,7 @@ public:
 	std::shared_ptr<T> Reload(const std::wstring& key, const std::wstring& path, bool useResourcePath = true);
 
 	template<typename T>
-	void Add(const std::wstring& key, std::shared_ptr<T> object);
+	bool Add(const std::wstring& key, std::shared_ptr<T> object);
 
 	template<typename T>
 	std::shared_ptr<T> Get(const std::wstring& key);
@@ -46,6 +46,8 @@ public:
 template<typename T>
 inline std::shared_ptr<T> ResourceManager::Load(const std::wstring& key, const std::wstring& path, bool useResourcePath)
 {
+	if (key.empty() || path.empty())
+		return nullptr;
 	auto objectType = GetResourceType<T>();
 	auto& resourceMap = resourceMapArr[static_cast<size_t>(objectType)];
 	const std::wstring fullPath = ResolveResourcePath(path, useResourcePath);
@@ -53,13 +55,10 @@ inline std::shared_ptr<T> ResourceManager::Load(const std::wstring& key, const s
 	auto iter = resourceMap.find(key);
 	if (iter != resourceMap.end())
 	{
-		if (iter->second->GetPath() != fullPath)
-		{
-			if (!iter->second->Load(fullPath))
-				return nullptr;
-		}
-
-		return std::dynamic_pointer_cast<T>(iter->second);
+		if (!iter->second)
+			return nullptr;
+		if (iter->second->GetPath() == fullPath)
+			return std::dynamic_pointer_cast<T>(iter->second);
 	}
 
 	std::shared_ptr<T> resource = std::make_shared<T>();
@@ -68,21 +67,10 @@ inline std::shared_ptr<T> ResourceManager::Load(const std::wstring& key, const s
 	{
 		std::wstring message = L"Missing resource [" + key + L"] at " + fullPath + L"\n";
 		OutputDebugStringW(message.c_str());
-		if constexpr (std::is_same_v<T, Texture>)
-		{
-			const auto checker = ResolveResourcePath(L"Textures/Fallback/TEX_Checkerboard.dds", true);
-			const auto legacyDefault = ResolveResourcePath(L"Textures/Default.png", true);
-			if ((checker == fullPath || !resource->Load(checker)) &&
-				(legacyDefault == fullPath || !resource->Load(legacyDefault)))
-				return nullptr;
-		}
-		else
-		{
-			return nullptr;
-		}
+		return nullptr;
 	}
 	
-	resourceMap.insert({ key, resource });
+	resourceMap[key] = resource;
 
 	return resource;
 }
@@ -91,6 +79,8 @@ template<typename T>
 inline std::shared_ptr<T> ResourceManager::Reload(const std::wstring& key, const std::wstring& path,
 	bool useResourcePath)
 {
+	if (key.empty() || path.empty())
+		return nullptr;
 	auto objectType = GetResourceType<T>();
 	auto& resourceMap = resourceMapArr[static_cast<size_t>(objectType)];
 	const std::wstring fullPath = ResolveResourcePath(path, useResourcePath);
@@ -103,17 +93,19 @@ inline std::shared_ptr<T> ResourceManager::Reload(const std::wstring& key, const
 }
 
 template<typename T>
-inline void ResourceManager::Add(const std::wstring& key, std::shared_ptr<T> object)
+inline bool ResourceManager::Add(const std::wstring& key, std::shared_ptr<T> object)
 {
+	if (key.empty() || !object)
+		return false;
 	auto resourceType = GetResourceType<T>();
 	auto& resourceMap = resourceMapArr[static_cast<size_t>(resourceType)];
 
 	auto iter = resourceMap.find(key);
 	if (iter != resourceMap.end())
-		return;
+		return false;
 
 	resourceMap.insert({ key, object });
-	return;                                 
+	return true;
 }
 
 template<typename T>
@@ -145,6 +137,8 @@ inline ResourceType ResourceManager::GetResourceType()
 	if (std::is_same_v<T, Material>)
 		return ResourceType::Material;
 
-	assert(false);
+	static_assert(std::is_same_v<T, Texture> || std::is_same_v<T, Shader> ||
+		std::is_same_v<T, Model> || std::is_same_v<T, Mesh> ||
+		std::is_same_v<T, Material>, "Unsupported ResourceManager type");
 	return ResourceType::Unknown;
 }

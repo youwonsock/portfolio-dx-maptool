@@ -1,47 +1,60 @@
 #include "pch.h"
 #include "SceneManager.h"
 
-void SceneManager::Init()
+bool SceneManager::Init()
 {
-	currentScene->Init();
+	if (!currentScene || !currentScene->Init())
+	{
+		if (currentScene) currentScene->Release();
+		return false;
+	}
+	return true;
 }
 
 void SceneManager::BeginPlay()
 {
-	currentScene->BeginPlay();
+	if (currentScene)
+		currentScene->BeginPlay();
 }
 
 void SceneManager::FixedUpdate()
 {
-	currentScene->FixedUpdate();
+	if (currentScene)
+		currentScene->FixedUpdate();
 }
 
 void SceneManager::Update()
 {
-	currentScene->Update();
+	if (currentScene)
+		currentScene->Update();
 }
 
 void SceneManager::PostUpdate()
 {
-	currentScene->PostUpdate();
+	if (currentScene)
+		currentScene->PostUpdate();
 }
 
 void SceneManager::PreRender()
 {
-	currentScene->PreRender();
+	if (currentScene)
+		currentScene->PreRender();
 }
 
 void SceneManager::Render()
 {
-	currentScene->Render();
+	if (currentScene)
+		currentScene->Render();
 }
 
 void SceneManager::PostRender()
 {
-	currentScene->PostRender();
+	if (currentScene)
+		currentScene->PostRender();
 }
 
 void SceneManager::Release()
 {
-	currentScene->Release();
+	if (currentScene)
+		currentScene->Release();
 }

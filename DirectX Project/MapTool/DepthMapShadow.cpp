@@ -6,24 +6,38 @@
 DepthMapShadow::DepthMapShadow() = default;
 DepthMapShadow::~DepthMapShadow() = default;
 
-void DepthMapShadow::Init(const Cube& terrainBounds, const Vector3& lightDirection)
+bool DepthMapShadow::Init(const Cube& terrainBounds, const Vector3& lightDirection)
 {
-	const HRESULT result = renderTarget.Create(static_cast<float>(resolution), static_cast<float>(resolution));
-	if (FAILED(result))
-		Utils::ShowErrorMessage(result);
+	Release();
+	if (!renderTarget.Init(static_cast<float>(resolution), static_cast<float>(resolution)))
+		return false;
 	textureMatrix = Matrix::Identity;
 	textureMatrix._11 = 0.5f;
 	textureMatrix._22 = -0.5f;
 	textureMatrix._41 = 0.5f;
 	textureMatrix._42 = 0.5f;
-	Update(terrainBounds, lightDirection);
+	if (!Update(terrainBounds, lightDirection))
+	{
+		Release();
+		return false;
+	}
+	return true;
 }
 
-void DepthMapShadow::Update(const Cube& terrainBounds, const Vector3& requestedDirection)
+bool DepthMapShadow::Update(const Cube& terrainBounds, const Vector3& requestedDirection)
 {
+	const auto finite = [](const Vector3& value)
+	{
+		return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+	};
+	if (!finite(terrainBounds.center) || !finite(terrainBounds.min) ||
+		!finite(terrainBounds.max) || terrainBounds.size.x <= 0.0f ||
+		terrainBounds.size.y <= 0.0f || terrainBounds.size.z <= 0.0f ||
+		!finite(terrainBounds.size) || !finite(requestedDirection))
+		return false;
 	Vector3 direction = requestedDirection;
 	if (direction.LengthSquared() < 1e-6f)
-		direction = Vector3(1.0f, -1.0f, 1.0f);
+		return false;
 	direction.Normalize();
 
 	float largestExtent = terrainBounds.size.x;
@@ -75,4 +89,14 @@ void DepthMapShadow::Update(const Cube& terrainBounds, const Vector3& requestedD
 	lightCamera.viewMatrix = lightView;
 	lightCamera.projectionMatrix = lightProj;
 	lightCamera.GetFrustum().Update(lightView, lightProj);
+	return true;
+}
+
+void DepthMapShadow::Release()
+{
+	renderTarget.Release();
+	lightView = Matrix::Identity;
+	lightProj = Matrix::Identity;
+	textureMatrix = Matrix::Identity;
+	shadowMatrix = Matrix::Identity;
 }

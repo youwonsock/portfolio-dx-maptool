@@ -11,7 +11,7 @@ public:
 	Component(ComponentType componentType);
 	virtual ~Component();
 
-	virtual void Init()			{};
+	virtual bool Init()			{ return true; };
 	virtual void BeginPlay()	{};
 	virtual void FixedUpdate()	{};
 	virtual void Update()		{};

@@ -11,6 +11,8 @@ void Graphics::CreateViewPort(float width, float height, float topLeftX, float t
 
 bool Graphics::CreateRenderTargetView()
 {
+	if (!pSwapChain || !pDevice)
+		return false;
     // get back buffer
     ComPtr<ID3D11Texture2D> pBackBuffer;
     HRESULT hr = pSwapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), (LPVOID*)pBackBuffer.ReleaseAndGetAddressOf()); 
@@ -33,6 +35,8 @@ bool Graphics::CreateRenderTargetView()
 
 bool Graphics::CreateDepthStencilView(UINT width, UINT height)
 {
+	if (!pDevice || width == 0 || height == 0)
+		return false;
     // set depth stencil description
 	D3D11_TEXTURE2D_DESC depthStencilDesc; 
 	ZeroMemory(&depthStencilDesc, sizeof(D3D11_TEXTURE2D_DESC)); 
@@ -73,7 +77,7 @@ bool Graphics::CreateDepthStencilView(UINT width, UINT height)
 	return true;
 }
 
-void Graphics::CreateDevice()
+bool Graphics::CreateDevice()
 {
     D3D_FEATURE_LEVEL featureLevel = D3D_FEATURE_LEVEL_11_0; // set feature level (directx version) : we use directx 11
     UINT flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;           // for dx write
@@ -96,20 +100,26 @@ void Graphics::CreateDevice()
         pImmediateContext.ReleaseAndGetAddressOf());
 
     if (FAILED(hr))
-        Utils::ShowErrorMessage(hr);
+    {
+        OutputDebugStringW((L"D3D11CreateDevice failed: " + std::to_wstring(hr) + L"\n").c_str());
+        return false;
+    }
 
     Global::g_device = pDevice;
     Global::g_immediateContext = pImmediateContext;
+	return true;
 }
 
-void Graphics::CreateSwapChain(int wWidth, int wHeight)
+bool Graphics::CreateSwapChain(int wWidth, int wHeight)
 {
+	if (!pDevice || !Global::g_hWnd || wWidth <= 0 || wHeight <= 0)
+		return false;
     // create IDXGIFactory2 for use CreateSwapChainHwnd
     IDXGIFactory2* pDxgiFactory = nullptr;
     HRESULT hr = CreateDXGIFactory1(__uuidof(IDXGIFactory2), (LPVOID*)&pDxgiFactory);
 
     if (FAILED(hr)) // failed to create IDXGIFactory2
-        Utils::ShowErrorMessage(hr);
+		return false;
 
     // set swap chain(back buffer) description
     DXGI_SWAP_CHAIN_DESC1 swapChainDesc;  
@@ -133,26 +143,35 @@ void Graphics::CreateSwapChain(int wWidth, int wHeight)
     pDxgiFactory->Release();
 
     if (FAILED(hr)) // failed to create swap chain
-        Utils::ShowErrorMessage(hr);
+        return false;
+	return true;
 }
 
-void Graphics::Init(bool enableVSync)
+bool Graphics::Init(bool enableVSync)
 {
+	Release();
 	vSync = enableVSync;
 	renderReady = false;
 	resizePending = false;
-    CreateDevice();
-    CreateSwapChain( Global::g_windowWidth, Global::g_windowHeight);
+	if (!Global::g_hWnd || Global::g_windowWidth <= 0 || Global::g_windowHeight <= 0)
+		return false;
+	if (!CreateDevice() || !CreateSwapChain(Global::g_windowWidth, Global::g_windowHeight))
+	{
+		Release();
+		return false;
+	}
 
 	if (!CreateRenderTargetView() ||
 		!CreateDepthStencilView(static_cast<UINT>(Global::g_windowWidth), static_cast<UINT>(Global::g_windowHeight)))
 	{
 		resizePending = true;
-		return;
+		Release();
+		return false;
 	}
 
     CreateViewPort(static_cast<float>(Global::g_windowWidth), static_cast<float>(Global::g_windowHeight), 0.0f, 0.0f, 0.0f, 1.0f);
 	renderReady = true;
+	return true;
 }
 
 bool Graphics::Resize(UINT width, UINT height)
@@ -207,7 +226,7 @@ bool Graphics::Resize(UINT width, UINT height)
 
 void Graphics::PreRender()
 {
-	if (!renderReady)
+	if (!renderReady || !pImmediateContext || !pRenderTargetView || !pDepthStencilView)
 		return;
 
     pImmediateContext->OMSetRenderTargets(1, pRenderTargetView.GetAddressOf(), pDepthStencilView.Get());
@@ -222,6 +241,8 @@ bool Graphics::PostRender()
 {
 	if (!renderReady)
 		return true;
+	if (!pSwapChain)
+		return false;
 
 	const HRESULT result = pSwapChain->Present(dx::PresentSyncInterval(vSync), 0);
 	if (FAILED(result))
@@ -234,10 +255,13 @@ bool Graphics::PostRender()
 
 bool Graphics::HasDebugErrors() const
 {
+	if (!pDevice)
+		return false;
+
 	ComPtr<ID3D11InfoQueue> infoQueue;
 	if (FAILED(pDevice.As(&infoQueue)) || !infoQueue)
 		return false;
-	const UINT64 count = infoQueue->GetNumStoredMessagesAllowedByRetrievalFilter();
+	const UINT64 count = infoQueue->GetNumStoredMessages();
 	for (UINT64 index = 0; index < count; ++index)
 	{
 		SIZE_T length = 0;
@@ -273,9 +297,12 @@ bool Graphics::Release()
 	pImmediateContext.Reset();
 	Global::g_immediateContext.Reset();
 #ifdef _DEBUG
-	ComPtr<ID3D11Debug> debug;
-	if (SUCCEEDED(pDevice.As(&debug)) && debug)
-		debug->ReportLiveDeviceObjects(D3D11_RLDO_DETAIL | D3D11_RLDO_IGNORE_INTERNAL);
+	if (pDevice)
+	{
+		ComPtr<ID3D11Debug> debug;
+		if (SUCCEEDED(pDevice.As(&debug)) && debug)
+			debug->ReportLiveDeviceObjects(D3D11_RLDO_DETAIL | D3D11_RLDO_IGNORE_INTERNAL);
+	}
 #endif
 	Global::g_device.Reset();
 	pDevice.Reset();

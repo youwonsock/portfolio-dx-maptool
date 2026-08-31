@@ -25,4 +25,4 @@
 #include <chrono>
 
 #pragma comment(lib, "user32.lib") // prevent error LNK2019: unresolved external symbol __imp__GetMessageW@16 referenced in function _WinMain@16
-#pragma comment(lib, "gdi32.lib")  // prevent error LNK2019: unresolved external symbol __imp__GetStockObject@4 referenced in function "public: bool __thiscall Window::Initialize(void)" (?Initialize@Window@@QAE_NXZ)
+#pragma comment(lib, "gdi32.lib")  // prevent error LNK2019 from the Window::Init implementation

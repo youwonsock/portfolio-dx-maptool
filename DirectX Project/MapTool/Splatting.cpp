@@ -6,17 +6,22 @@
 
 namespace
 {
-constexpr const char* CheckerboardAssetId = "TEX_Checkerboard";
 constexpr int SplatLayerCount = 4;
 constexpr int EraseSelection = SplatLayerCount;
 constexpr std::array<const char*, SplatLayerCount> SplatChannelLabels{"R", "G", "B", "A"};
 constexpr std::array<size_t, SplatLayerCount> SplatChannelOffsets{0u, 1u, 2u, 3u};
 
-std::filesystem::path ResolveTexture(const std::string& assetId)
+std::optional<std::filesystem::path> ResolveTexture(const std::string& assetId)
 {
+	if (assetId.empty())
+		return std::nullopt;
 	if (const auto path = dx::AssetLocator::Instance().Resolve(assetId))
 		return *path;
-	return dx::AssetLocator::Instance().Root() / std::filesystem::path(assetId);
+	const auto candidate = dx::AssetLocator::Instance().Root() / std::filesystem::path(assetId);
+	std::error_code error;
+	if (std::filesystem::is_regular_file(candidate, error))
+		return candidate;
+	return std::nullopt;
 }
 
 ImVec2 SplattingFileDialogMaxSize()
@@ -31,13 +36,65 @@ ImVec2 SplattingFileDialogMinSize()
 	const ImVec2 maxSize = SplattingFileDialogMaxSize();
 	return ImVec2((std::min)(820.0f, maxSize.x), (std::min)(520.0f, maxSize.y));
 }
+
+std::filesystem::path ResolveLegacyAlphaPath(const std::filesystem::path& descriptorPath,
+	const std::string& storedPath)
+{
+	const std::filesystem::path raw = Utils::StringToWString(storedPath);
+	std::error_code error;
+	if (raw.is_absolute() && std::filesystem::exists(raw, error))
+		return raw;
+	error.clear();
+	if (std::filesystem::exists(raw, error))
+		return raw;
+
+	error.clear();
+	const auto relativeToDescriptor = descriptorPath.parent_path() / raw;
+	if (std::filesystem::exists(relativeToDescriptor, error))
+		return relativeToDescriptor;
+
+	const auto assetRoot = dx::AssetLocator::Instance().Root();
+	if (!assetRoot.empty())
+	{
+		auto component = raw.begin();
+		for (; component != raw.end() && *component != L"Res"; ++component)
+		{
+		}
+		if (component != raw.end())
+		{
+			++component;
+			std::filesystem::path suffix;
+			for (; component != raw.end(); ++component)
+				suffix /= *component;
+			const auto normalized = (assetRoot / suffix).lexically_normal();
+			const auto normalizedRoot = assetRoot.lexically_normal();
+			auto pathIt = normalized.begin();
+			auto rootIt = normalizedRoot.begin();
+			const auto rootEnd = normalizedRoot.end();
+			for (; rootIt != rootEnd && pathIt != normalized.end(); ++rootIt, ++pathIt)
+				if (*rootIt != *pathIt) break;
+			if (rootIt == rootEnd && std::filesystem::exists(normalized, error))
+				return normalized;
+		}
+	}
+
+	return relativeToDescriptor;
+}
 }
 
-void Splatting::TillingTexture(Vector3 centerPos, float brushSize,
+bool Splatting::TillingTexture(Vector3 centerPos, float brushSize,
 	std::vector<PNCTVertex>& vertexList, std::vector<UINT>& updateIdxList)
 {
 	if (brushSize <= 0.0f)
-		return;
+		return false;
+	if (splatRgba.size() != vertexList.size() * 4u)
+		return false;
+	const auto previousRgba = splatRgba;
+	std::vector<std::pair<UINT, Vector4>> previousColors;
+	previousColors.reserve(updateIdxList.size());
+	for (const UINT index : updateIdxList)
+		if (index < vertexList.size())
+			previousColors.emplace_back(index, vertexList[index].color);
 	const float deltaTime = static_cast<float>(TimeManager::GetInstance().GetDeltaTime());
 	const Vector2 center(centerPos.x, centerPos.z);
 	for (const UINT index : updateIdxList)
@@ -71,13 +128,20 @@ void Splatting::TillingTexture(Vector3 centerPos, float brushSize,
 			splatRgba[index * 4u + SplatChannelOffsets[channel]] =
 				static_cast<BYTE>(channels[channel]);
 	}
-	UploadAlpha();
+	if (!UploadAlpha())
+	{
+		splatRgba = previousRgba;
+		for (const auto& [index, color] : previousColors)
+			vertexList[index].color = color;
+		return false;
+	}
+	return true;
 }
 
-void Splatting::SetVertexByTexture(std::vector<PNCTVertex>& vertexList)
+bool Splatting::SetVertexByTexture(std::vector<PNCTVertex>& vertexList)
 {
 	if (splatRgba.size() != vertexList.size() * 4u)
-		splatRgba.assign(vertexList.size() * 4u, 0u);
+		return false;
 	for (size_t index = 0; index < vertexList.size(); ++index)
 	{
 		const std::array<BYTE, SplatLayerCount> channels{
@@ -90,6 +154,7 @@ void Splatting::SetVertexByTexture(std::vector<PNCTVertex>& vertexList)
 		vertexList[index].color.z = channels[2u];
 		vertexList[index].color.w = channels[3u];
 	}
+	return true;
 }
 
 void Splatting::SaveAlphaTexture(std::wstring savePath)
@@ -145,13 +210,31 @@ void Splatting::ShowUI()
 				const std::filesystem::path selected(selectedFileName);
 				std::error_code error;
 				auto relative = std::filesystem::relative(selected, dx::AssetLocator::Instance().Root(), error);
-				textureAssetIds[tillingTexNum] = error ? selected.generic_string() : relative.generic_string();
-
-				// The effect may still hold the previous SRVs while the Texture objects are reloaded.
-				// Clear them first so a replacement cannot leave a dangling resource bound to the pass.
-				ClearTextureSRVs();
-				LoadLayerTextures();
-				SetSRV();
+				std::array<std::string, SplatLayerCount> candidateIds = textureAssetIds;
+				candidateIds[static_cast<size_t>(tillingTexNum)] =
+					error ? selected.generic_string() : relative.generic_string();
+				LayerArray replacements{};
+				// Build and bind the complete replacement set before changing either
+				// the IDs or the live Texture objects.  If binding fails, restore the
+				// previous effect resources and leave the editor state untouched.
+				if (BuildLayerTextures(candidateIds, replacements) &&
+					BindLayerSRVs(replacements, alphaTexture))
+				{
+					const LayerArray oldLayers{texture1, texture2, texture3, texture4};
+					for (size_t index = 0; index < replacements.size(); ++index)
+					{
+						retiredLayerTextures[index] = oldLayers[index];
+						if (index == 0) texture1 = std::move(replacements[index]);
+						else if (index == 1) texture2 = std::move(replacements[index]);
+						else if (index == 2) texture3 = std::move(replacements[index]);
+						else texture4 = std::move(replacements[index]);
+					}
+					textureAssetIds = std::move(candidateIds);
+				}
+				else
+				{
+					SetSRV();
+				}
 			}
 		}
 		ImGuiFileDialog::Instance()->Close();
@@ -164,6 +247,7 @@ bool Splatting::Init(int newRowNum, int newColNum,
 	if (newRowNum <= 0 || newColNum <= 0 || newRowNum != newColNum ||
 		rgba.size() != static_cast<size_t>(newRowNum) * newColNum * 4u)
 		return false;
+	Release();
 	shader = ResourceManager::GetInstance().Get<Shader>(L"MapToolShader");
 	texture1 = std::make_shared<Texture>();
 	texture2 = std::make_shared<Texture>();
@@ -174,16 +258,32 @@ bool Splatting::Init(int newRowNum, int newColNum,
 	colNum = newColNum;
 	textureAssetIds = textureIds;
 	splatRgba = rgba;
-	LoadLayerTextures();
-	alphaTexture->CreateTexture(colNum, rowNum);
-	UploadAlpha();
-	SetSRV();
+	if (!LoadLayerTextures())
+	{
+		Release();
+		return false;
+	}
+	if (!alphaTexture->Init2D(colNum, rowNum))
+	{
+		Release();
+		return false;
+	}
+	if (!UploadAlpha() || !SetSRV())
+	{
+		Release();
+		return false;
+	}
 	return true;
 }
 
-void Splatting::Init(std::wstring filePath, int newRowNum, int newColNum, bool legacyBgraPreview)
+bool Splatting::Init(std::wstring filePath, int newRowNum, int newColNum, bool legacyBgraPreview)
 {
+	if (newRowNum <= 0 || newColNum <= 0 || newRowNum != newColNum)
+		return false;
+	Release();
 	shader = ResourceManager::GetInstance().Get<Shader>(L"MapToolShader");
+	if (!shader)
+		return false;
 	texture1 = std::make_shared<Texture>();
 	texture2 = std::make_shared<Texture>();
 	texture3 = std::make_shared<Texture>();
@@ -191,17 +291,29 @@ void Splatting::Init(std::wstring filePath, int newRowNum, int newColNum, bool l
 	alphaTexture = std::make_shared<Texture>();
 	rowNum = newRowNum;
 	colNum = newColNum;
-	Load(filePath, legacyBgraPreview);
-	SetSRV();
+	if (!Load(filePath, legacyBgraPreview))
+	{
+		Release();
+		return false;
+	}
+	if (!SetSRV())
+	{
+		Release();
+		return false;
+	}
+	return true;
 }
 
 bool Splatting::SetRgba(const std::vector<BYTE>& rgba)
 {
 	if (rgba.size() != static_cast<size_t>(rowNum) * colNum * 4u)
 		return false;
+	const auto previous = splatRgba;
 	splatRgba = rgba;
-	UploadAlpha();
-	return true;
+	if (UploadAlpha())
+		return true;
+	splatRgba = previous;
+	return false;
 }
 
 void Splatting::Save(std::wstring filePath, std::wstring alphaTexturePath)
@@ -209,107 +321,154 @@ void Splatting::Save(std::wstring filePath, std::wstring alphaTexturePath)
 	dx::BinaryWriter writer(filePath);
 	for (const auto& id : textureAssetIds)
 		if (!writer.WriteString(id)) return;
-	writer.WriteString(Utils::WStringToString(alphaTexturePath));
-	writer.Flush();
+	if (!writer.WriteString(Utils::WStringToString(alphaTexturePath))) return;
+	if (!writer.Flush()) return;
 	SaveAlphaTexture(alphaTexturePath);
 }
 
-void Splatting::Load(std::wstring filePath, bool legacyBgraPreview)
+bool Splatting::Load(std::wstring filePath, bool legacyBgraPreview)
 {
 	std::string alphaPath;
+	std::array<std::string, SplatLayerCount> candidateIds = textureAssetIds;
 	dx::BinaryReader reader(filePath, 8ull * 1024ull * 1024ull);
 	bool descriptorLoaded = reader.IsOpen();
 	if (descriptorLoaded)
 	{
-		for (auto& id : textureAssetIds)
+		for (auto& id : candidateIds)
 			descriptorLoaded = descriptorLoaded && reader.ReadString(id, 32u * 1024u);
 		descriptorLoaded = descriptorLoaded && reader.ReadString(alphaPath, 32u * 1024u);
 	}
-	if (!descriptorLoaded)
-		textureAssetIds.fill(CheckerboardAssetId);
+	if (!descriptorLoaded || alphaPath.empty())
+		return false;
 
-	LoadLayerTextures();
-	if (!alphaPath.empty())
+	LayerArray replacements{};
+	if (!BuildLayerTextures(candidateIds, replacements))
+		return false;
+	const std::filesystem::path path = ResolveLegacyAlphaPath(filePath, alphaPath);
+	auto replacementAlpha = std::make_shared<Texture>();
+	if (!replacementAlpha->Load(path.wstring()))
+		return false;
+	std::vector<BYTE> replacementRgba;
+	replacementAlpha->GetTextureRGBAData(replacementRgba);
+	if (replacementRgba.size() != static_cast<size_t>(rowNum) * colNum * 4u)
+		return false;
+	if (legacyBgraPreview)
 	{
-		std::filesystem::path path(alphaPath);
-		if (!path.is_absolute()) path = dx::AssetLocator::Instance().Root() / path;
-		if (alphaTexture->Load(path.wstring()))
-		{
-			alphaTexture->GetTextureRGBAData(splatRgba);
-			if (splatRgba.size() == static_cast<size_t>(rowNum) * colNum * 4u)
-			{
-				if (legacyBgraPreview)
-				{
-					for (size_t index = 0; index < splatRgba.size(); index += 4u)
-						std::swap(splatRgba[index + 0u], splatRgba[index + 2u]);
-				}
-				return;
-			}
-		}
+		for (size_t index = 0; index < replacementRgba.size(); index += 4u)
+			std::swap(replacementRgba[index + 0u], replacementRgba[index + 2u]);
 	}
-	alphaTexture->CreateTexture(colNum, rowNum);
-	splatRgba.assign(static_cast<size_t>(rowNum) * colNum * 4u, 0u);
+	if (!BindLayerSRVs(replacements, replacementAlpha))
+	{
+		SetSRV();
+		return false;
+	}
+
+	const LayerArray oldLayers{texture1, texture2, texture3, texture4};
+	for (size_t index = 0; index < replacements.size(); ++index)
+	{
+		retiredLayerTextures[index] = oldLayers[index];
+		if (index == 0) texture1 = std::move(replacements[index]);
+		else if (index == 1) texture2 = std::move(replacements[index]);
+		else if (index == 2) texture3 = std::move(replacements[index]);
+		else texture4 = std::move(replacements[index]);
+	}
+	textureAssetIds = std::move(candidateIds);
+	alphaTexture = std::move(replacementAlpha);
+	splatRgba = std::move(replacementRgba);
+	return true;
 }
 
-void Splatting::LoadLayerTextures()
+void Splatting::Release()
 {
-	const std::array<std::shared_ptr<Texture>*, 4> destinations{
-		&texture1, &texture2, &texture3, &texture4};
-	const auto checkerboard = dx::AssetLocator::Instance().Resolve("TEX_Checkerboard");
-	const auto fallback = checkerboard.value_or(
-		dx::AssetLocator::Instance().Root() / L"Textures" / L"Default.png");
-	std::array<std::shared_ptr<Texture>, 4> replacements{};
+	ClearTextureSRVs();
+	shader.reset();
+	alphaTexture.reset();
+	texture1.reset();
+	texture2.reset();
+	texture3.reset();
+	texture4.reset();
+	retiredLayerTextures.fill(nullptr);
+	splatRgba.clear();
+	rowNum = 0;
+	colNum = 0;
+	textureAssetIds.fill(std::string{});
+}
 
-	// Load into independent objects first.  The ImGui draw list may already
-	// contain the old preview SRVs for this frame; mutating those Texture
-	// objects in place could release a resource while the list still uses it.
+bool Splatting::LoadLayerTextures()
+{
+	if (!shader)
+		return false;
+	LayerArray replacements{};
+	if (!BuildLayerTextures(textureAssetIds, replacements))
+		return false;
+
+	const LayerArray current{texture1, texture2, texture3, texture4};
+	for (size_t index = 0; index < replacements.size(); ++index)
+	{
+		if (!replacements[index] || replacements[index] == current[index])
+			continue;
+		retiredLayerTextures[index] = current[index];
+		if (index == 0) texture1 = std::move(replacements[index]);
+		else if (index == 1) texture2 = std::move(replacements[index]);
+		else if (index == 2) texture3 = std::move(replacements[index]);
+		else texture4 = std::move(replacements[index]);
+	}
+	return true;
+}
+
+bool Splatting::BuildLayerTextures(const std::array<std::string, 4>& ids,
+	LayerArray& replacements) const
+{
+	if (!shader)
+		return false;
 	for (size_t index = 0; index < replacements.size(); ++index)
 	{
 		auto replacement = std::make_shared<Texture>();
-		const auto path = ResolveTexture(textureAssetIds[index]);
-		if (!replacement->Load(path.wstring()))
+		const auto path = ResolveTexture(ids[index]);
+		if (!path || !replacement->Load(path->wstring()))
 		{
 			const std::wstring message = L"Missing splat asset [" +
-				Utils::StringToWString(textureAssetIds[index]) + L"] at " + path.wstring() +
-				L"; using checkerboard fallback\n";
+				Utils::StringToWString(ids[index]) + L"]\n";
 			OutputDebugStringW(message.c_str());
-			textureAssetIds[index] = CheckerboardAssetId;
-			if (!replacement->Load(fallback.wstring()))
-			{
-				// Keep the old layer if both the requested asset and fallback are
-				// unavailable.  A failed replacement must never blank a live layer.
-				replacement = *destinations[index];
-			}
+			return false;
 		}
 		replacements[index] = std::move(replacement);
 	}
-
-	for (size_t index = 0; index < destinations.size(); ++index)
-	{
-		auto& destination = *destinations[index];
-		if (!replacements[index] || replacements[index] == destination)
-			continue;
-
-		retiredLayerTextures[index] = std::move(destination);
-		destination = std::move(replacements[index]);
-	}
+	return true;
 }
 
-void Splatting::UploadAlpha()
+bool Splatting::BindLayerSRVs(const LayerArray& layers,
+	const std::shared_ptr<Texture>& alphaTexture) const
+{
+	if (!shader || !alphaTexture || !alphaTexture->GetShaderResourceView())
+		return false;
+	auto alphaView = shader->GetSRV("MapAlphaTexture");
+	auto layer1 = shader->GetSRV("Texture1");
+	auto layer2 = shader->GetSRV("Texture2");
+	auto layer3 = shader->GetSRV("Texture3");
+	auto layer4 = shader->GetSRV("Texture4");
+	if (!alphaView || !layer1 || !layer2 || !layer3 || !layer4)
+		return false;
+	for (const auto& layer : layers)
+		if (!layer || !layer->GetShaderResourceView())
+			return false;
+	return SUCCEEDED(alphaView->SetResource(alphaTexture->GetShaderResourceView().Get())) &&
+		SUCCEEDED(layer1->SetResource(layers[0]->GetShaderResourceView().Get())) &&
+		SUCCEEDED(layer2->SetResource(layers[1]->GetShaderResourceView().Get())) &&
+		SUCCEEDED(layer3->SetResource(layers[2]->GetShaderResourceView().Get())) &&
+		SUCCEEDED(layer4->SetResource(layers[3]->GetShaderResourceView().Get()));
+}
+
+bool Splatting::UploadAlpha()
 {
 	if (alphaTexture && splatRgba.size() == static_cast<size_t>(rowNum) * colNum * 4u)
-		alphaTexture->UpdateTexture(splatRgba);
+		return alphaTexture->UpdateTexture(splatRgba);
+	return false;
 }
 
-void Splatting::SetSRV()
+bool Splatting::SetSRV()
 {
-	if (!shader)
-		return;
-	shader->GetSRV("MapAlphaTexture")->SetResource(alphaTexture ? alphaTexture->GetShaderResourceView().Get() : nullptr);
-	shader->GetSRV("Texture1")->SetResource(texture1 ? texture1->GetShaderResourceView().Get() : nullptr);
-	shader->GetSRV("Texture2")->SetResource(texture2 ? texture2->GetShaderResourceView().Get() : nullptr);
-	shader->GetSRV("Texture3")->SetResource(texture3 ? texture3->GetShaderResourceView().Get() : nullptr);
-	shader->GetSRV("Texture4")->SetResource(texture4 ? texture4->GetShaderResourceView().Get() : nullptr);
+	return BindLayerSRVs(LayerArray{texture1, texture2, texture3, texture4}, alphaTexture);
 }
 
 void Splatting::ClearTextureSRVs()
@@ -324,8 +483,9 @@ void Splatting::ClearTextureSRVs()
 
 	if (!shader)
 		return;
-	shader->GetSRV("Texture1")->SetResource(nullptr);
-	shader->GetSRV("Texture2")->SetResource(nullptr);
-	shader->GetSRV("Texture3")->SetResource(nullptr);
-	shader->GetSRV("Texture4")->SetResource(nullptr);
+	if (auto srv = shader->GetSRV("MapAlphaTexture")) srv->SetResource(nullptr);
+	if (auto srv = shader->GetSRV("Texture1")) srv->SetResource(nullptr);
+	if (auto srv = shader->GetSRV("Texture2")) srv->SetResource(nullptr);
+	if (auto srv = shader->GetSRV("Texture3")) srv->SetResource(nullptr);
+	if (auto srv = shader->GetSRV("Texture4")) srv->SetResource(nullptr);
 }

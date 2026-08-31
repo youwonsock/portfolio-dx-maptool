@@ -15,6 +15,11 @@ Material::~Material()
 void Material::SetShader(const std::shared_ptr<Shader>& shader)
 {
 	this->shader = shader;
+	diffuseEffectBuffer.Reset();
+	normalEffectBuffer.Reset();
+	specularEffectBuffer.Reset();
+	if (!shader)
+		return;
 
 	diffuseEffectBuffer = shader->GetSRV("DiffuseMap");
 	normalEffectBuffer = shader->GetSRV("NormalMap");
@@ -61,28 +66,46 @@ MaterialDesc& Material::GetMaterialDesc()
 	return desc;
 }
 
-void Material::Update()
+bool Material::Update()
 {
 	if (shader == nullptr)
-		return;
+		return false;
 
-	shader->PushMaterialData(desc);
+	if (!shader->PushMaterialData(desc))
+		return false;
 
-	if (diffuseMap != nullptr)
-		diffuseEffectBuffer->SetResource(diffuseMap->GetShaderResourceView().Get());
+	if (diffuseEffectBuffer)
+	{
+		if (!diffuseMap || !diffuseMap->GetShaderResourceView() ||
+			FAILED(diffuseEffectBuffer->SetResource(diffuseMap->GetShaderResourceView().Get())))
+			return false;
+	}
 
-	if (normalMap != nullptr)
-		normalEffectBuffer->SetResource(normalMap->GetShaderResourceView().Get());
+	if (normalEffectBuffer)
+	{
+		if (FAILED(normalEffectBuffer->SetResource(
+			normalMap ? normalMap->GetShaderResourceView().Get() : nullptr)))
+			return false;
+	}
 
 	// MapTool's object shader uses a flat tangent-space normal when an imported
-	// FBX material has no normal texture (for example the bundled Manny asset).
-	// Other shaders simply do not expose this optional variable.
+	// FBX material omits the optional normal texture. Other shaders simply do
+	// not expose this optional variable.
 	const auto hasNormalMap = shader->GetVariable("HasNormalMap");
 	if (hasNormalMap && hasNormalMap->IsValid())
-		hasNormalMap->AsScalar()->SetBool(normalMap != nullptr);
+	{
+		auto scalar = hasNormalMap->AsScalar();
+		if (!scalar || FAILED(scalar->SetBool(normalMap != nullptr)))
+			return false;
+	}
 
-	if (specularMap != nullptr)
-		specularEffectBuffer->SetResource(specularMap->GetShaderResourceView().Get());
+	if (specularEffectBuffer)
+	{
+		if (FAILED(specularEffectBuffer->SetResource(
+			specularMap ? specularMap->GetShaderResourceView().Get() : nullptr)))
+			return false;
+	}
+	return true;
 }
 
 std::shared_ptr<Material> Material::Clone() const

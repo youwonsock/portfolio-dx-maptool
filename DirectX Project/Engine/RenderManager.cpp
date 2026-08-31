@@ -5,9 +5,18 @@
 #include "CameraManager.h"
 #include "Shader.h"
 
-void RenderManager::Init(const std::shared_ptr<Shader>& shader)
+bool RenderManager::Init(const std::shared_ptr<Shader>& shader)
 {
+	Release();
+	if (!shader)
+		return false;
 	SetShader(shader);
+	return true;
+}
+
+void RenderManager::Release()
+{
+	shader.reset();
 }
 
 void RenderManager::Update()

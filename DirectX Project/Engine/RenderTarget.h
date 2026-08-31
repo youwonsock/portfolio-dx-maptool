@@ -19,17 +19,18 @@ public:
 	// store old render target
 	ComPtr<ID3D11RenderTargetView> oldRenderTarget;
 	ComPtr<ID3D11DepthStencilView> oldDepthStencilviewSRV;
-	UINT numViewports;
-	D3D11_VIEWPORT oldViewport[15];
+	UINT numViewports = 0;
+	D3D11_VIEWPORT oldViewport[15]{};
 
 private:
 	void Set(float topLeftX = 0, float topLeftY = 0, float width = 100, float height = 100, float mindepth = 0, float maxdepth = 1);
 
 public:
-	HRESULT Create(float width, float height);
+	bool Init(float width, float height);
 	HRESULT UpdateDepthStencilView(UINT width, UINT height);
+	void Release();
 	
-	void Begin();
+	bool Begin();
 	void End();
 
 //	std::shared_ptr<Texture> GetTexture() { return texture; }

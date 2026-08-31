@@ -9,17 +9,6 @@ bool HeightMap::CheckSquare(int n)
 	return n > 0 && std::has_single_bit(static_cast<unsigned int>(n));
 }
 
-int HeightMap::ResizeMap(int n)
-{
-	if (n <= 3)
-		return 3;
-	unsigned int cells = static_cast<unsigned int>(n - 1);
-	unsigned int power = 1;
-	while ((power << 1u) <= cells)
-		power <<= 1u;
-	return static_cast<int>(power + 1u);
-}
-
 float HeightMap::GetHeightByRowCol(int row, int col)
 {
 	if (row < 0 || col < 0 || static_cast<UINT>(row) >= rowNum || static_cast<UINT>(col) >= colNum)
@@ -35,26 +24,30 @@ float HeightMap::GetHeightByIdx(UINT index)
 bool HeightMap::SetWorldHeights(UINT newRowNum, UINT newColNum, const std::vector<float>& worldHeights)
 {
 	const auto expected = static_cast<size_t>(newRowNum) * newColNum;
-	if (newRowNum != newColNum || !CheckSquare(static_cast<int>(newRowNum - 1u)) ||
+	if (newRowNum < 3u || newRowNum != newColNum || !CheckSquare(static_cast<int>(newRowNum - 1u)) ||
 		worldHeights.size() != expected ||
 		std::any_of(worldHeights.begin(), worldHeights.end(), [](float value) { return !std::isfinite(value); }))
 		return false;
 
+	auto replacement = std::make_shared<Texture>();
+	if (!replacement->Init2D(static_cast<int>(newColNum), static_cast<int>(newRowNum)))
+		return false;
 	rowNum = newRowNum;
 	colNum = newColNum;
 	heightList = worldHeights;
-	if (!heightMapTexture)
-		heightMapTexture = std::make_shared<Texture>();
-	heightMapTexture->CreateTexture(static_cast<int>(colNum), static_cast<int>(rowNum));
+	heightMapTexture = std::move(replacement);
 	return true;
 }
 
 bool HeightMap::Init(UINT& requestedRowNum, UINT& requestedColNum, float scale,
 	const std::wstring& heightMapTexturePath, const std::vector<float>* embeddedWorldHeights)
 {
-	if (!heightMapTexture)
-		heightMapTexture = std::make_shared<Texture>();
-	importHeightScale = std::isfinite(scale) && scale > 0.0f ? scale : 1.0f;
+	Release();
+	if (!std::isfinite(scale) || scale <= 0.0f || requestedRowNum < 3u ||
+		requestedColNum < 3u || requestedRowNum != requestedColNum ||
+		!CheckSquare(static_cast<int>(requestedRowNum - 1u)))
+		return false;
+	importHeightScale = scale;
 
 	if (embeddedWorldHeights)
 	{
@@ -65,45 +58,55 @@ bool HeightMap::Init(UINT& requestedRowNum, UINT& requestedColNum, float scale,
 		return true;
 	}
 
-	if (!heightMapTexturePath.empty() && heightMapTexture->Load(heightMapTexturePath))
+	if (!heightMapTexturePath.empty())
 	{
-		const auto info = heightMapTexture->GetInfo();
+		auto loadedTexture = std::make_shared<Texture>();
+		if (!loadedTexture->Load(heightMapTexturePath))
+			return false;
+		const auto info = loadedTexture->GetInfo();
 		const auto metadata = info->GetMetadata();
 		const auto* image = info->GetImage(0, 0, 0);
-		if (image && image->pixels && image->rowPitch >= metadata.width * 4u)
+		if (!image || !image->pixels || metadata.width != metadata.height || metadata.width < 3u ||
+			!CheckSquare(static_cast<int>(metadata.width - 1u)) ||
+			image->rowPitch < metadata.width * 4u || metadata.height > (std::numeric_limits<UINT>::max)())
+			return false;
+		// The document dimensions are authoritative. Resampling or silently
+		// changing them would make terrain and splat/scene records refer to
+		// different grids, so a mismatched imported image is a hard failure.
+		if (metadata.width != requestedColNum || metadata.height != requestedRowNum)
+			return false;
+		const UINT target = requestedColNum;
+		rowNum = colNum = target;
+		heightList.resize(static_cast<size_t>(target) * target);
+
+		for (UINT row = 0; row < target; ++row)
 		{
-			UINT target = static_cast<UINT>((std::min)(metadata.width, metadata.height));
-			if (metadata.width != metadata.height || !CheckSquare(static_cast<int>(target - 1u)))
-				target = static_cast<UINT>(ResizeMap(static_cast<int>(target)));
-			rowNum = colNum = target;
-			heightList.resize(static_cast<size_t>(target) * target);
-
-			for (UINT row = 0; row < target; ++row)
-			{
-				const size_t sourceRow = static_cast<size_t>(row) * (metadata.height - 1u) / (target - 1u);
-				const BYTE* source = image->pixels + sourceRow * image->rowPitch;
-				for (UINT col = 0; col < target; ++col)
-				{
-					const size_t sourceCol = static_cast<size_t>(col) * (metadata.width - 1u) / (target - 1u);
-					heightList[static_cast<size_t>(row) * target + col] =
-						static_cast<float>(source[sourceCol * 4u]) * importHeightScale;
-				}
-			}
-			requestedRowNum = requestedColNum = target;
-			return true;
+			const BYTE* source = image->pixels + static_cast<size_t>(row) * image->rowPitch;
+			for (UINT col = 0; col < target; ++col)
+				heightList[static_cast<size_t>(row) * target + col] =
+					static_cast<float>(source[static_cast<size_t>(col) * 4u]) * importHeightScale;
 		}
+		requestedRowNum = requestedColNum = target;
+		heightMapTexture = std::move(loadedTexture);
+		return true;
 	}
 
-	if (requestedRowNum != requestedColNum || !CheckSquare(static_cast<int>(requestedRowNum - 1u)))
-	{
-		const auto dimension = static_cast<UINT>(ResizeMap(static_cast<int>((std::min)(requestedRowNum, requestedColNum))));
-		requestedRowNum = requestedColNum = dimension;
-	}
 	rowNum = requestedRowNum;
 	colNum = requestedColNum;
-	heightMapTexture->CreateTexture(static_cast<int>(colNum), static_cast<int>(rowNum));
+	heightMapTexture = std::make_shared<Texture>();
+	if (!heightMapTexture->Init2D(static_cast<int>(colNum), static_cast<int>(rowNum)))
+		return false;
 	heightList.assign(static_cast<size_t>(rowNum) * colNum, 0.0f);
 	return true;
+}
+
+void HeightMap::Release()
+{
+	heightMapTexture.reset();
+	heightList.clear();
+	rowNum = 0;
+	colNum = 0;
+	importHeightScale = 1.0f;
 }
 
 void HeightMap::ShowUI()

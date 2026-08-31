@@ -3,16 +3,45 @@
 
 #include "EngineHeader.h"
 
-void GameObject::Init()
+bool GameObject::Init()
 {
+	std::shared_ptr<GameObject> self;
+	try
+	{
+		self = shared_from_this();
+	}
+	catch (const std::bad_weak_ptr&)
+	{
+		// Components need a stable owner for their initialization contract.
+		return false;
+	}
+
+	for (auto& component : componentArr)
+		if (component)
+			component->SetOwnerGameObject(self);
+	for (auto& script : scriptArr)
+		if (script)
+			script->SetOwnerGameObject(self);
+
 	for (auto& component : componentArr)
 	{
 		if (component)
-			component->Init();
+			if (!component->Init())
+			{
+				Release();
+				return false;
+			}
 	}
 
 	for (auto script : scriptArr)
-		script->Init();
+	{
+		if (script && !script->Init())
+		{
+			Release();
+			return false;
+		}
+	}
+	return true;
 }
 
 void GameObject::BeginPlay()
@@ -24,7 +53,7 @@ void GameObject::BeginPlay()
 	}
 
 	for (auto& script : scriptArr)
-		script->BeginPlay();
+		if (script) script->BeginPlay();
 }
 
 void GameObject::FixedUpdate()
@@ -36,7 +65,7 @@ void GameObject::FixedUpdate()
 	}
 
 	for (auto& script : scriptArr)
-		script->FixedUpdate();
+		if (script) script->FixedUpdate();
 }
 
 void GameObject::Update()
@@ -48,7 +77,7 @@ void GameObject::Update()
 	}
 
 	for (auto& script : scriptArr)
-		script->Update();
+		if (script) script->Update();
 }
 
 void GameObject::PostUpdate()
@@ -60,7 +89,7 @@ void GameObject::PostUpdate()
 	}
 
 	for (auto& script : scriptArr)
-		script->PostUpdate();
+		if (script) script->PostUpdate();
 }
 
 void GameObject::PreRender()
@@ -72,7 +101,7 @@ void GameObject::PreRender()
 	}
 
 	for (auto& script : scriptArr)
-		script->PreRender();
+		if (script) script->PreRender();
 }
 
 void GameObject::Render()
@@ -84,7 +113,7 @@ void GameObject::Render()
 	}
 
 	for (auto& script : scriptArr)
-		script->Render();
+		if (script) script->Render();
 }
 
 void GameObject::PostRender()
@@ -96,7 +125,7 @@ void GameObject::PostRender()
 	}
 
 	for (auto& script : scriptArr)
-		script->PostRender();
+		if (script) script->PostRender();
 }
 
 void GameObject::Release()
@@ -108,7 +137,7 @@ void GameObject::Release()
 	}
 
 	for (auto& script : scriptArr)
-		script->Release();
+		if (script) script->Release();
 }
 
 std::shared_ptr<Component> GameObject::GetFixedComponent(ComponentType type)
@@ -123,19 +152,13 @@ std::shared_ptr<Component> GameObject::GetFixedComponent(ComponentType type)
 std::shared_ptr<Transform> GameObject::GetTransform()
 {
 	auto& fixedComponent = componentArr[(UINT)ComponentType::Transform];
-
-	if (fixedComponent == nullptr)
-	{
-		fixedComponent = std::make_shared<Transform>();
-		AddComponent(fixedComponent);
-	}
-
+	if (!fixedComponent)
+		return nullptr;
 	return std::static_pointer_cast<Transform>(fixedComponent);
 }
 
 std::shared_ptr<Camera> GameObject::GetCamera()
 {
-	auto& fixedComponent = componentArr[(UINT)ComponentType::Camera];
 	return std::static_pointer_cast<Camera>(componentArr[(UINT)ComponentType::Camera]);
 }
 
@@ -157,24 +180,34 @@ std::shared_ptr<Light> GameObject::GetLight()
 	return std::static_pointer_cast<Light>(fixedComponent);
 }
 
-void GameObject::AddComponent(std::shared_ptr<Component> component)
+bool GameObject::AddComponent(std::shared_ptr<Component> component)
 {
 	if (component == nullptr)
-		return;
-
-	component->SetOwnerGameObject(shared_from_this());
+		return false;
 
 	UINT index = (UINT)component->GetType();
 	if (index < (UINT)ComponentType::FixedComponentCount)
-		componentArr[index] = component;
+	{
+		if (componentArr[index])
+			return false;
+		componentArr[index] = std::move(component);
+	}
 	else
-		scriptArr.push_back(std::dynamic_pointer_cast<MonoBehaviour>(component));
+	{
+		auto script = std::dynamic_pointer_cast<MonoBehaviour>(component);
+		if (!script)
+			return false;
+		scriptArr.push_back(std::move(script));
+	}
+	return true;
 }
 
 GameObject::GameObject()
 {
+	componentArr[(UINT)ComponentType::Transform] = std::make_shared<Transform>();
 }
 
 GameObject::~GameObject()
 {
+	Release();
 }

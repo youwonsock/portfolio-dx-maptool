@@ -15,7 +15,7 @@ private:
 public:
 	~SceneManager() {};
 
-	void Init();
+	bool Init();
 	void BeginPlay();
 
 	void FixedUpdate();
@@ -29,13 +29,15 @@ public:
 	void Release();
 
 	template<typename T>
-	void ChangeScene(std::shared_ptr<T> scene)
+	bool ChangeScene(std::shared_ptr<T> scene)
 	{
-		currentScene->Release();
+		if (!scene || !scene->Init())
+			return false;
 
-		currentScene = scene;
-		currentScene->Init();
+		currentScene->Release();
+		currentScene = std::move(scene);
 		currentScene->BeginPlay();
+		return true;
 	}
 
 	std::shared_ptr<Scene> GetCurrentScene() { return currentScene; }

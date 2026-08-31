@@ -5,14 +5,24 @@
 
 #include <bit>
 
-void StaticLOD::SetLod(DWORD width, DWORD numDepth)
+bool StaticLOD::Init(DWORD width, DWORD numDepth)
 {
 	Release();
+	if (width < 3u || numDepth >= 32u || width - 1u == 0u ||
+		static_cast<std::uint64_t>(width - 1u) < (std::uint64_t{1} << numDepth) ||
+		!std::has_single_bit(width - 1u))
+		return false;
 	cellNum = (width - 1u) >> numDepth;
-	cellNum = cellNum == 0 ? 1 : cellNum;
+	if (cellNum == 0)
+		return false;
 	patchLodCount = std::bit_width(cellNum) - 1u;
 
-	ComputeStaticLodIndex();
+	if (!ComputeStaticLodIndex())
+	{
+		Release();
+		return false;
+	}
+	return true;
 }
 
 void StaticLOD::Prepare(const std::vector<std::shared_ptr<SectionNode>>& nodes)
@@ -24,10 +34,13 @@ void StaticLOD::Prepare(const std::vector<std::shared_ptr<SectionNode>>& nodes)
 		if (node) GetLodType(node);
 }
 
-std::shared_ptr<IndexBuffer>& StaticLOD::GetLodIndexBuffer(std::shared_ptr<SectionNode>& pNode)
+std::shared_ptr<IndexBuffer> StaticLOD::GetLodIndexBuffer(
+	const std::shared_ptr<SectionNode>& pNode) const
 {
-	if (pNode->lodLevel >= lodDataList.size()) pNode->lodLevel = 0;
-	if (pNode->lodType >= lodDataList[pNode->lodLevel]->indexBufferList.size()) pNode->lodType = 0;
+	if (!pNode || pNode->lodLevel >= lodDataList.size() ||
+		!lodDataList[pNode->lodLevel] ||
+		pNode->lodType >= lodDataList[pNode->lodLevel]->indexBufferList.size())
+		return nullptr;
 	return lodDataList[pNode->lodLevel]->indexBufferList[pNode->lodType];
 }
 
@@ -69,7 +82,7 @@ DWORD StaticLOD::GetIndexCount(DWORD data, DWORD cellNum)
 	return numFaces * 3;
 }
 
-void StaticLOD::ComputeStaticLodIndex()
+bool StaticLOD::ComputeStaticLodIndex()
 {
 	lodDataList.resize(patchLodCount + 1);
 
@@ -99,7 +112,8 @@ void StaticLOD::ComputeStaticLodIndex()
 			lodDataList[0]->indicesList[0].push_back(dwNextRow * (cellNum + 1) + dwNextCol);
 		}
 	}
-	CreateIndexBuffer(lodDataList[0]);
+	if (!InitIndexBuffer(lodDataList[0]))
+		return false;
 
 	// 레벨 1부터 ~  m_iPatchLodCount+1
 	for (DWORD dwLevel = 0; dwLevel < (DWORD)patchLodCount; dwLevel++)
@@ -221,27 +235,35 @@ void StaticLOD::ComputeStaticLodIndex()
 			}
 
 		}
-		CreateIndexBuffer(lodDataList[dwLevel + 1]);
+		if (!InitIndexBuffer(lodDataList[dwLevel + 1]))
+			return false;
 	}
+	return true;
 }
 
-void StaticLOD::CreateIndexBuffer(std::shared_ptr<LODData>& pNode)
+bool StaticLOD::InitIndexBuffer(std::shared_ptr<LODData>& pNode)
 {
+	if (!pNode)
+		return false;
 	pNode->indexBufferList.resize(pNode->indicesList.size());
 
 	for (int i = 0; i < pNode->indicesList.size(); ++i)
 	{
-		if (pNode->indicesList[i].size() < 0)
-			break;
+		if (pNode->indicesList[i].empty())
+			return false;
 
 		pNode->indexBufferList[i] = std::make_shared<IndexBuffer>();
-		pNode->indexBufferList[i]->CreateIndexBuffer(pNode->indicesList[i]);
+		if (!pNode->indexBufferList[i]->Init(pNode->indicesList[i]))
+			return false;
 	}
+	return true;
 }
 
 float StaticLOD::GetExpansionRatio(Vector3 center)
 {
 	auto cam = CameraManager::GetInstance().GetMainCamera();
+	if (!cam)
+		return 1.0f;
 	float farRange = cam->GetFarRange();
 
 	float fDistance = (cam->position - center).Length();
@@ -258,8 +280,12 @@ void StaticLOD::Release()
 {
 	for (auto& lodData : lodDataList)
 	{
+		if (!lodData)
+			continue;
 		lodData->indexBufferList.clear();
 		lodData->indicesList.clear();
 	}
 	lodDataList.clear();
+	cellNum = 0;
+	patchLodCount = 0;
 }

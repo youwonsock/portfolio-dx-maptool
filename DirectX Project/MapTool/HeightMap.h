@@ -19,12 +19,12 @@ private:
 	std::shared_ptr<Texture> heightMapTexture = nullptr;
 
 public:
+	void Release();
 	std::vector<float> heightList;
 
 private:
-	// change height map size to power of 2 + 1
+	// height maps must already use a power-of-two-plus-one grid
 	bool CheckSquare(int n);
-	int ResizeMap(int n);
 
 public:
 	void ShowUI();

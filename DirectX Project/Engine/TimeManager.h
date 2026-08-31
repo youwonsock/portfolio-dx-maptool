@@ -11,9 +11,9 @@ private:
 	friend class Singleton<TimeManager>;
 	TimeManager() {};
 
-	double deltaTime;
-	double gameTime;
-	std::chrono::high_resolution_clock::time_point lastTime;
+	double deltaTime = 0.0;
+	double gameTime = 0.0;
+	std::chrono::high_resolution_clock::time_point lastTime{};
 public:
 	void Init();
 	void Update();
@@ -22,6 +22,6 @@ public:
 
 	double GetDeltaTime() const { return deltaTime; }
 	double GetGameTime() const { return gameTime; }
-	int GetFPS() const { return (int)(1.0f / deltaTime); }
+	int GetFPS() const { return deltaTime > 0.0 ? static_cast<int>(1.0 / deltaTime) : 0; }
 };
 

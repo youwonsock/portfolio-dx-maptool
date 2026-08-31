@@ -3,13 +3,25 @@
 
 #include "Camera.h"
 
+namespace
+{
+bool IsExpectedFocusLoss(HRESULT result)
+{
+	return result == DIERR_INPUTLOST || result == DIERR_NOTACQUIRED ||
+		result == DIERR_OTHERAPPHASPRIO;
+}
+}
+
 bool InputManager::InitKeyboard(HINSTANCE hInstance, HWND hwnd)
 {
+	if (!hInstance || !hwnd)
+		return false;
 	HRESULT hr = DirectInput8Create(hInstance, DIRECTINPUT_VERSION
 		, IID_IDirectInput8, (void**)&pDirectInput, nullptr);
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
@@ -17,6 +29,7 @@ bool InputManager::InitKeyboard(HINSTANCE hInstance, HWND hwnd)
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
@@ -24,6 +37,7 @@ bool InputManager::InitKeyboard(HINSTANCE hInstance, HWND hwnd)
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
@@ -31,24 +45,33 @@ bool InputManager::InitKeyboard(HINSTANCE hInstance, HWND hwnd)
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
 	hr = pKeyboardDevice->Acquire();
 	if (FAILED(hr))
 	{
-		Utils::ShowErrorMessage(hr);
-		return false;
+		if (!IsExpectedFocusLoss(hr))
+		{
+			Utils::ShowErrorMessage(hr);
+			Release();
+			return false;
+		}
+		ZeroMemory(keyboardState, sizeof(keyboardState));
 	}
 
 	return true;
 }
 bool InputManager::InitMouse(HINSTANCE hInstance, HWND hwnd)
 {
+	if (!pDirectInput || !hwnd)
+		return false;
 	HRESULT hr = pDirectInput->CreateDevice(GUID_SysMouse, &pMouseDevice, nullptr);
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
@@ -56,6 +79,7 @@ bool InputManager::InitMouse(HINSTANCE hInstance, HWND hwnd)
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
@@ -63,26 +87,43 @@ bool InputManager::InitMouse(HINSTANCE hInstance, HWND hwnd)
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
+		Release();
 		return false;
 	}
 
 	hr = pMouseDevice->Acquire();
 	if (FAILED(hr))
 	{
-		Utils::ShowErrorMessage(hr);
-		return false;
+		if (!IsExpectedFocusLoss(hr))
+		{
+			Utils::ShowErrorMessage(hr);
+			Release();
+			return false;
+		}
+		ZeroMemory(&mouseState, sizeof(mouseState));
 	}
 
 	return true;
 }
 bool InputManager::ReadKeyboard()
 {
+	if (!pKeyboardDevice)
+		return false;
 	HRESULT hr = pKeyboardDevice->GetDeviceState(256, keyboardState);
 
 	if (FAILED(hr))
 	{
-		if (hr == DIERR_INPUTLOST || hr == DIERR_NOTACQUIRED) // if keyboard lost or not acquired
-			pKeyboardDevice->Acquire();
+		if (IsExpectedFocusLoss(hr)) // focus loss is an input-empty state
+		{
+			const HRESULT acquireResult = pKeyboardDevice->Acquire();
+			if (FAILED(acquireResult))
+			{
+				ZeroMemory(keyboardState, sizeof(keyboardState));
+				std::fill(std::begin(keyStateArr), std::end(keyStateArr), KeyState::NONE);
+				return IsExpectedFocusLoss(acquireResult);
+			}
+			ZeroMemory(keyboardState, sizeof(keyboardState));
+		}
 		else
 			return false;
 	}
@@ -91,12 +132,23 @@ bool InputManager::ReadKeyboard()
 }
 bool InputManager::ReadMouse()
 {
+	if (!pMouseDevice)
+		return false;
 	HRESULT hr = pMouseDevice->GetDeviceState(sizeof(DIMOUSESTATE), &mouseState);
 
 	if (FAILED(hr))
 	{
-		if (hr == DIERR_INPUTLOST || hr == DIERR_NOTACQUIRED) // if mouse lost or not acquired
-			pMouseDevice->Acquire();
+		if (IsExpectedFocusLoss(hr)) // focus loss is an input-empty state
+		{
+			const HRESULT acquireResult = pMouseDevice->Acquire();
+			if (FAILED(acquireResult))
+			{
+				ZeroMemory(&mouseState, sizeof(mouseState));
+				std::fill(std::begin(mouseStateArr), std::end(mouseStateArr), KeyState::NONE);
+				return IsExpectedFocusLoss(acquireResult);
+			}
+			ZeroMemory(&mouseState, sizeof(mouseState));
+		}
 		else
 			return false;
 	}
@@ -161,6 +213,7 @@ void InputManager::ProcessMouseInput()
 }
 bool InputManager::Init(HINSTANCE hInstance, HWND hwnd, bool enableDevices)
 {
+	Release();
 	enabled = false;
 	ZeroMemory(keyboardState, sizeof(keyboardState));
 	ZeroMemory(&mouseState, sizeof(mouseState));
@@ -220,10 +273,13 @@ void InputManager::Release()
 
 KeyState InputManager::GetKeyState(const unsigned char key) const
 {
-	return keyStateArr[key];
+	constexpr size_t keyCount = sizeof(keyStateArr) / sizeof(keyStateArr[0]);
+	return static_cast<size_t>(key) < keyCount ? keyStateArr[key] : KeyState::NONE;
 }
 
 KeyState InputManager::GetMouseState(const int key) const
 {
-	return mouseStateArr[key];
+	constexpr size_t mouseCount = sizeof(mouseStateArr) / sizeof(mouseStateArr[0]);
+	return key >= 0 && static_cast<size_t>(key) < mouseCount
+		? mouseStateArr[static_cast<size_t>(key)] : KeyState::NONE;
 }

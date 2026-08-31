@@ -46,11 +46,50 @@ private:
 	PortfolioEvidenceView evidenceView = PortfolioEvidenceView::QuadTree;
 	PortfolioEvidenceView preparedEvidenceView = PortfolioEvidenceView::Count;
 	std::uint32_t evidenceFrame = 0;
-	bool showEvidenceInspector = true;
+	bool showEvidenceInspector = false;
 	bool evidencePickFound = false;
 	Vector3 evidencePickPoint = Vector3::Zero;
 	float evidencePickDistance = 0.0f;
 	UINT evidencePickNode = 0;
+
+	struct EvidenceCameraPreset
+	{
+		Vector3 position = Vector3::Zero;
+		Vector3 rotation = Vector3::Zero;
+		float farRange = 1000.0f;
+	};
+
+	struct EvidencePreset
+	{
+		PortfolioEvidenceView view = PortfolioEvidenceView::Count;
+		dx::MapDocument document;
+		Mode editorMode = Mode_ObjPicking;
+		float brushSize = 10.0f;
+		EvidenceCameraPreset camera;
+		UINT shaderPass = 0;
+	};
+
+	struct EvidenceSessionSnapshot
+	{
+		dx::MapDocument document;
+		std::filesystem::path mapPath;
+		bool allowLegacyModelAssets = false;
+		Mode editorMode = Mode_ObjPicking;
+		float brushSize = 10.0f;
+		Vector3 cameraPosition = Vector3::Zero;
+		Vector3 cameraRotation = Vector3::Zero;
+		float cameraFarRange = 1000.0f;
+		bool cameraValid = false;
+		bool normalMappingEnabled = true;
+		bool environmentMappingEnabled = true;
+		bool shadowEnabled = true;
+		UINT shaderPass = 0;
+	};
+
+	EvidenceSessionSnapshot evidenceSnapshot;
+	bool evidenceSessionActive = false;
+	float evidenceApplyMilliseconds = 0.0f;
+	bool allowLegacyModelAssets = false;
 
 public:
 	UINT rowNum;
@@ -104,6 +143,24 @@ private:
 	bool SaveMapData(const std::wstring& mapDataPath);
 	bool LoadMapData(const std::wstring& mapDataPath);
 	dx::MapDocument BuildDocument() const;
+	bool ApplyMapDocument(const dx::MapDocument& document,
+		const std::filesystem::path& sourcePath, bool strictObjectAssets,
+		const std::string& successMessage, bool restoreOnFailure = true,
+		bool allowLegacyModels = false);
+	bool ApplyMapDocumentInternal(const dx::MapDocument& document,
+		const std::filesystem::path& sourcePath, bool strictObjectAssets,
+		const std::string& successMessage, bool restoreOnFailure,
+		bool allowLegacyModels);
+	bool BuildEvidencePreset(PortfolioEvidenceView view, EvidencePreset& preset) const;
+	bool ApplyEvidencePreset(PortfolioEvidenceView view);
+	void CaptureEvidenceSession();
+	void CaptureSessionSnapshot(EvidenceSessionSnapshot& snapshot) const;
+	bool RestoreSessionSnapshot(const EvidenceSessionSnapshot& snapshot,
+		const std::string& successMessage);
+	bool RestoreEvidenceSession();
+	EvidenceCameraPreset GetEvidenceCameraPreset(PortfolioEvidenceView view) const;
+	void SetEvidenceCamera(const EvidenceCameraPreset& camera);
+	bool EndEvidenceSession(bool selectSaveLoad);
 
 	void SetEvidenceView(PortfolioEvidenceView view);
 	void UpdateEvidenceDebug(bool force = false);
@@ -115,10 +172,11 @@ private:
 	void ShowDefaultTextureUI();
 
 public:
-	void Init() override;
+	bool Init() override;
 	void Update() override;
 	void PostUpdate() override;
 	void Render() override;
+	void Release() override;
 
 	bool IsReady() const { return ready; }
 	Terrain();

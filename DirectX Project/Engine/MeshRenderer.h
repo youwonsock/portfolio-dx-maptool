@@ -21,6 +21,9 @@ public:
 	MeshRenderer();
 	~MeshRenderer();
 
+	bool Init() override;
+	void Release() override;
+
 	void SetMesh(std::shared_ptr<Mesh> mesh);
 	void SetMaterial(std::shared_ptr<Material> material);
 	void SetPass(UINT pass);

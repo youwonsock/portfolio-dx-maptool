@@ -16,6 +16,7 @@ private:
 public:
 	VertexBuffer();
 	~VertexBuffer();
+	void Release();
 
 	ComPtr<ID3D11Buffer> GetVertexBuffer() { return vertexBuffer; }
 	UINT GetStride() { return stride; }
@@ -25,10 +26,17 @@ public:
 
 public:
 	template <typename T>
-	void CreateVertexBuffer(const std::vector<T>& vertexData, UINT slot = 0, bool cpuWrite = false, bool gpuWrite = false)
+	bool Init(const std::vector<T>& vertexData, UINT slot = 0, bool cpuWrite = false, bool gpuWrite = false)
 	{
+		Release();
+		device = Global::g_device;
+		if (!device || vertexData.empty())
+			return false;
 		stride = sizeof(T);
-		vertexCount = vertexData.size();
+		if (vertexData.size() > (std::numeric_limits<UINT>::max)() ||
+			static_cast<size_t>(stride) > (std::numeric_limits<UINT>::max)() / vertexData.size())
+			return false;
+		vertexCount = static_cast<UINT>(vertexData.size());
 
 		this->slot = slot;
 		this->cpuWrite = cpuWrite;
@@ -61,21 +69,33 @@ public:
 		HRESULT hr = device->CreateBuffer(&bufferDesc, &subResourceData, vertexBuffer.ReleaseAndGetAddressOf());
 
 		if (FAILED(hr))
+		{
 			Utils::ShowErrorMessage(hr);
+			Release();
+			return false;
+		}
+		return true;
 	}
 
 	template <typename T>
-	void UpdateVertexBuffer(const std::vector<T>& vertexData)
+	bool Update(const std::vector<T>& vertexData)
 	{
+		if (!Global::g_immediateContext || !vertexBuffer || !cpuWrite || vertexData.empty() ||
+			vertexData.size() > vertexCount)
+			return false;
 		D3D11_MAPPED_SUBRESOURCE subResource;
 		HRESULT hr = Global::g_immediateContext->Map(vertexBuffer.Get(),0,D3D11_MAP_WRITE_DISCARD,0,&subResource);
 
 		if (FAILED(hr))
+		{
 			Utils::ShowErrorMessage(hr);
+			return false;
+		}
 
 		memcpy(subResource.pData, vertexData.data(), sizeof(T) * vertexData.size());
 
 		Global::g_immediateContext->Unmap(vertexBuffer.Get(), 0);
+		return true;
 	}
 
 	void PushData();

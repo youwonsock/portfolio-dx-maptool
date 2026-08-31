@@ -21,17 +21,18 @@ public:
 
 
 private:
-	void CreateBuffer(UINT maxCount = MAX_MESH_INSTANCE);
 
 public:
 	InstancingBuffer();
 	~InstancingBuffer();
+	bool Init(UINT maxCount = MAX_MESH_INSTANCE);
+	void Release();
 
 	void ClearData();
-	void AddData(InstancingData& data);
-	void PushData();
+	bool AddData(const InstancingData& data);
+	bool PushData();
 
-	UINT GetDataCount() { return instanceDatas.size(); }
+	UINT GetDataCount() { return static_cast<UINT>(instanceDatas.size()); }
 	std::shared_ptr<VertexBuffer> GetInstanceBuffer() { return instanceBuffer; }
 };
 

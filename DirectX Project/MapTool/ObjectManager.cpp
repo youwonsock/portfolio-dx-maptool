@@ -29,42 +29,47 @@ void ReportObjectError(const std::string& message)
 	OutputDebugStringW(text.c_str());
 }
 
-std::filesystem::path FbxSourceRoot()
+bool FbxSourceRoot(std::filesystem::path& result)
 {
-	std::error_code error;
-	wchar_t configured[32768]{};
-	const DWORD configuredLength = GetEnvironmentVariableW(
-		L"DX_SOURCE_ROOT", configured, static_cast<DWORD>(_countof(configured)));
-	if (configuredLength > 0 && configuredLength < _countof(configured))
+	wchar_t* configured = nullptr;
+	size_t configuredLength = 0;
+	if (_wdupenv_s(&configured, &configuredLength, L"DX_SOURCE_ROOT") == 0 && configured)
 	{
-		const std::filesystem::path path(std::wstring(configured, configuredLength));
+		const std::filesystem::path path(configured);
+		std::free(configured);
+		std::error_code error;
 		if (std::filesystem::is_directory(path, error))
-			return path;
+		{
+			result = path;
+			return true;
+		}
+		return false;
 	}
+	std::free(configured);
 
 	const auto assetRoot = dx::AssetLocator::Instance().Root();
+	std::error_code error;
 	error.clear();
-	const std::filesystem::path candidates[] = {
-		assetRoot.parent_path() / L"Assets" / L"Source",
-		std::filesystem::current_path(error) / L"Assets" / L"Source",
-		assetRoot / L"Assets" / L"Source"};
-	for (const auto& candidate : candidates)
+	const auto candidate = assetRoot.parent_path() / L"Assets" / L"Source";
+	if (std::filesystem::is_directory(candidate, error))
 	{
-		error.clear();
-		if (std::filesystem::is_directory(candidate, error))
-			return candidate;
+		result = candidate;
+		return true;
 	}
-	return assetRoot;
+	return false;
 }
 }
 
-void ObjectManager::Init(std::wstring sceneFilePath)
+bool ObjectManager::Init(std::wstring sceneFilePath, bool allowLegacy)
 {
+	Release();
 	shader = ResourceManager::GetInstance().Load<Shader>(L"ObjectShader", L"Shader/MapToolShader/ObjectShader.fx");
+	if (!shader)
+		return false;
 	objectCount = 0;
 	nextObjectSerial = 0;
 	ReadObjectModelNameList();
-	Load(sceneFilePath);
+	return Load(sceneFilePath, allowLegacy);
 }
 
 void ObjectManager::ReadObjectModelNameList()
@@ -190,53 +195,139 @@ bool ObjectManager::DeleteModelAsset(const std::string& modelName,
 	return MoveModelToRecycleBin(modelDirectory, errorMessage);
 }
 
-std::shared_ptr<Model> ObjectManager::LoadAssetModel(const std::string& requestedAssetId)
+std::shared_ptr<Model> ObjectManager::LoadAssetModel(const std::string& requestedAssetId,
+	bool allowLegacy)
 {
 	auto& locator = dx::AssetLocator::Instance();
 	const std::string assetId = locator.CanonicalId(requestedAssetId);
 	if (const auto resolved = locator.Resolve(assetId))
 	{
-		return ResourceManager::GetInstance().Load<Model>(Utils::StringToWString(assetId),
-			resolved->wstring(), false);
+		const auto filename = resolved->filename().wstring();
+		if (filename.size() >= 10 && filename.ends_with(L".asset.xml"))
+			return ResourceManager::GetInstance().Load<Model>(Utils::StringToWString(assetId),
+				resolved->wstring(), false);
+		if (allowLegacy && filename.ends_with(L".mesh"))
+		{
+			auto legacyBase = *resolved;
+			legacyBase.replace_extension();
+			if (const auto cached = ResourceManager::GetInstance().Get<Model>(
+				Utils::StringToWString(assetId));
+				cached && cached->GetPath() == legacyBase.wstring())
+				return cached;
+			auto legacyModel = std::make_shared<Model>();
+			if (!legacyModel->LoadLegacy(legacyBase.wstring()) ||
+				!ResourceManager::GetInstance().Add<Model>(
+					Utils::StringToWString(assetId), legacyModel))
+				return nullptr;
+			return legacyModel;
+		}
+		// A normal DXMP load must never reinterpret an arbitrary registry path
+		// as the legacy model bundle.
+		return nullptr;
 	}
 
-	const auto modelName = Utils::StringToWString(requestedAssetId);
+	const auto modelName = Utils::StringToWString(assetId);
 	const auto folder = locator.Root() / L"Models" / modelName;
 	const auto descriptor = folder / (modelName + L".asset.xml");
-	const auto source = std::filesystem::is_regular_file(descriptor)
-		? descriptor : folder / modelName;
-	return ResourceManager::GetInstance().Load<Model>(modelName, source.wstring(), false);
+	std::error_code error;
+	if (std::filesystem::is_regular_file(descriptor, error))
+		return ResourceManager::GetInstance().Load<Model>(modelName, descriptor.wstring(), false);
+
+	if (!allowLegacy)
+		return nullptr;
+
+	// Only a DXMP v1 import may use the old model.mesh/.xml bundle.  Keep it
+	// out of Model::Load so a normal descriptor load cannot silently downgrade.
+	const auto legacyBase = folder / modelName;
+	if (!std::filesystem::is_regular_file(legacyBase.wstring() + L".mesh", error) ||
+		!std::filesystem::is_regular_file(legacyBase.wstring() + L".xml", error))
+		return nullptr;
+	if (const auto cached = ResourceManager::GetInstance().Get<Model>(modelName);
+		cached && cached->GetPath() == legacyBase.wstring())
+		return cached;
+	auto legacyModel = std::make_shared<Model>();
+	if (!legacyModel->LoadLegacy(legacyBase.wstring()) ||
+		!ResourceManager::GetInstance().Add<Model>(modelName, legacyModel))
+		return nullptr;
+	return legacyModel;
 }
 
-bool ObjectManager::AddObject(const std::string& assetId, const dx::ObjectTransform& transform,
-	const std::wstring& requestedName, const std::string& animationClip)
+std::shared_ptr<GameObject> ObjectManager::CreateObject(const std::string& assetId,
+	const dx::ObjectTransform& transform, const std::wstring& requestedName,
+	const std::string& animationClip, bool allowLegacy)
+
 {
-	const auto model = LoadAssetModel(assetId);
+	const auto fail = [this, &assetId](const std::string& reason)
+		-> std::shared_ptr<GameObject>
+	{
+		modelActionMessage = "Could not place '" + assetId + "': " + reason;
+		ReportObjectError(modelActionMessage);
+		return nullptr;
+	};
+	const auto finite = [](const dx::Float3& value)
+	{
+		return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+	};
+	if (assetId.empty() || !finite(transform.position) ||
+		!finite(transform.rotationRadians) || !finite(transform.scale) ||
+		transform.scale.x <= 0.0f || transform.scale.y <= 0.0f ||
+		transform.scale.z <= 0.0f)
+		return fail("the placement transform is invalid");
+	const auto model = LoadAssetModel(assetId, allowLegacy);
 	if (!model || !shader)
 	{
-		ReportObjectError("missing object asset '" + assetId + "': " +
-			dx::AssetLocator::Instance().LastError());
-		return false;
+		const auto locatorError = dx::AssetLocator::Instance().LastError();
+		return fail("the model or ObjectShader could not be loaded" +
+			(locatorError.empty() ? std::string{} : ": " + locatorError));
 	}
+	if (!animationClip.empty() &&
+		!model->GetAnimationByName(Utils::StringToWString(animationClip)))
+		return fail("animation clip '" + animationClip + "' was not found");
 
 	auto object = std::make_shared<GameObject>();
-	object->AddComponent(std::make_shared<ModelRenderer>(shader));
-	object->GetModelRenderer()->SetModel(model);
+	if (!object->AddComponent(std::make_shared<ModelRenderer>(shader)))
+		return fail("the ModelRenderer component could not be added");
+	if (!object->GetModelRenderer()->SetModel(model))
+		return fail("the model could not be bound to ModelRenderer");
 	object->GetModelRenderer()->SetPass(model->HasAnimation() ? 1 : 0);
 	if (!animationClip.empty() &&
 		!object->GetModelRenderer()->PlayAnimation(Utils::StringToWString(animationClip)))
-		ReportObjectError("animation clip '" + animationClip + "' was not found on '" + assetId + "'; first clip was used");
+		return fail("the requested animation clip could not be started");
 	object->GetTransform()->SetWorldPosition(ToVector(transform.position));
 	object->GetTransform()->SetWorldRotation({
 		XMConvertToDegrees(transform.rotationRadians.x),
 		XMConvertToDegrees(transform.rotationRadians.y),
 		XMConvertToDegrees(transform.rotationRadians.z)});
 	object->GetTransform()->SetWorldScale(ToVector(transform.scale));
-	object->objectName = requestedName.empty()
-		? Utils::StringToWString(assetId) + std::to_wstring(nextObjectSerial++)
-		: requestedName;
+	object->objectName = requestedName;
+	if (!object->Init())
+		return fail("GameObject initialization failed (check the model material and shader bindings)");
+	return object;
+}
+
+bool ObjectManager::AddObject(const std::string& assetId, const dx::ObjectTransform& transform,
+	const std::wstring& requestedName, const std::string& animationClip, bool allowLegacy)
+{
+	const auto object = CreateObject(assetId, transform,
+		requestedName.empty() ? Utils::StringToWString(assetId) + std::to_wstring(nextObjectSerial) : requestedName,
+		animationClip, allowLegacy);
+	if (!object)
+		return false;
+	const auto scene = SceneManager::GetInstance().GetCurrentScene();
+	if (!scene)
+	{
+		modelActionMessage = "Could not place '" + assetId + "': no active scene is available.";
+		ReportObjectError(modelActionMessage);
+		return false;
+	}
+	if (!scene->Add(object))
+	{
+		modelActionMessage = "Could not place '" + assetId + "': the object could not be added to the scene.";
+		ReportObjectError(modelActionMessage);
+		return false;
+	}
+	++nextObjectSerial;
 	objectList.push_back(object);
-	SceneManager::GetInstance().GetCurrentScene()->Add(object);
 	objectCount = static_cast<int>(objectList.size());
 	return true;
 }
@@ -254,7 +345,12 @@ bool ObjectManager::ReloadModelAfterAnimationImport(const std::string& requested
 		const auto modelName = Utils::StringToWString(assetId);
 		const auto folder = locator.Root() / L"Models" / modelName;
 		const auto descriptor = folder / (modelName + L".asset.xml");
-		source = std::filesystem::is_regular_file(descriptor) ? descriptor : folder / modelName;
+		if (!std::filesystem::is_regular_file(descriptor))
+		{
+			errorMessage = "model descriptor is missing for '" + assetId + "'";
+			return false;
+		}
+		source = descriptor;
 	}
 
 	const auto reloaded = ResourceManager::GetInstance().Reload<Model>(
@@ -263,6 +359,24 @@ bool ObjectManager::ReloadModelAfterAnimationImport(const std::string& requested
 	{
 		errorMessage = "runtime model reload failed for '" + assetId + "'";
 		return false;
+	}
+
+	// Validate every live object's selected clip before rebinding any of them;
+	// a failed reload must not leave the scene half-updated.
+	for (const auto& object : objectList)
+	{
+		if (!object || !object->GetModelRenderer() || !object->GetModelRenderer()->GetModel())
+			continue;
+		const auto currentName = Utils::WStringToString(
+			object->GetModelRenderer()->GetModel()->GetName());
+		if (locator.CanonicalId(currentName) != assetId)
+			continue;
+		const auto& currentClip = object->GetModelRenderer()->GetCurrentAnimationName();
+		if (!currentClip.empty() && !reloaded->GetAnimationByName(currentClip))
+		{
+			errorMessage = "reloaded model removed the active animation clip for '" + assetId + "'";
+			return false;
+		}
 	}
 
 	for (const auto& object : objectList)
@@ -283,8 +397,10 @@ void ObjectManager::SpawnObject(const Vector3& spawnPoint)
 {
 	if (selectedModelIdx < 0 || static_cast<size_t>(selectedModelIdx) >= objectModelNameList.size())
 		return;
-	dx::ObjectTransform transform;
+	dx::ObjectTransform transform{};
 	transform.position = ToFloat3(spawnPoint);
+	transform.rotationRadians = {0.0f, 0.0f, 0.0f};
+	transform.scale = {1.0f, 1.0f, 1.0f};
 	AddObject(objectModelNameList[selectedModelIdx], transform);
 }
 
@@ -323,9 +439,14 @@ void ObjectManager::ShowObjectUI()
 
 	if (ImGui::Button("Import FBX File"))
 	{
-		const auto sourceRoot = FbxSourceRoot();
-		ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose File",
-			"FBX files(*.fbx *.FBX){.fbx,.FBX}", sourceRoot.string());
+		std::filesystem::path sourceRoot;
+		if (FbxSourceRoot(sourceRoot))
+		{
+			ImGuiFileDialog::Instance()->OpenDialog("ChooseFileDlgKey", "Choose File",
+				"FBX files(*.fbx *.FBX){.fbx,.FBX}", sourceRoot.string());
+		}
+		else
+			animationImportMessage = "DX_SOURCE_ROOT is invalid or Assets/Source is unavailable.";
 	}
 
 	ImGui::SameLine();
@@ -593,20 +714,44 @@ std::vector<dx::MapObjectRecord> ObjectManager::ExportRecords() const
 	return records;
 }
 
-bool ObjectManager::ImportRecords(const std::vector<dx::MapObjectRecord>& records)
+bool ObjectManager::ImportRecords(const std::vector<dx::MapObjectRecord>& records, bool allowLegacy)
 {
 	if (records.size() > MaximumSceneObjects)
 		return false;
-	objectList.clear();
+	std::vector<std::shared_ptr<GameObject>> replacement;
+	replacement.reserve(records.size());
+	UINT replacementSerial = 0;
+	for (const auto& record : records)
+	{
+		auto object = CreateObject(record.assetId, record.transform,
+			Utils::StringToWString(record.assetId) + std::to_wstring(replacementSerial++),
+			record.animationClip, allowLegacy);
+		if (!object)
+			return false;
+		replacement.push_back(std::move(object));
+	}
+
+	// Commit only after every model, material and clip has been validated.
+	const auto scene = SceneManager::GetInstance().GetCurrentScene();
+	if (!scene)
+		return false;
+	scene->ClearScene();
+	objectList = std::move(replacement);
+	for (const auto& object : objectList)
+	{
+		if (!scene->Add(object))
+		{
+			scene->ClearScene();
+			objectList.clear();
+			objectCount = 0;
+			return false;
+		}
+	}
 	pickObject.reset();
 	selectedObjectIdx = -1;
-	SceneManager::GetInstance().GetCurrentScene()->ClearScene();
-	nextObjectSerial = 0;
-	bool success = true;
-	for (const auto& record : records)
-		success = AddObject(record.assetId, record.transform, L"", record.animationClip) && success;
+	nextObjectSerial = replacementSerial;
 	objectCount = static_cast<int>(objectList.size());
-	return success;
+	return true;
 }
 
 bool ObjectManager::Save(std::wstring sceneFilePath)
@@ -632,13 +777,8 @@ bool ObjectManager::Save(std::wstring sceneFilePath)
 	return writer.Flush();
 }
 
-bool ObjectManager::Load(std::wstring sceneFilePath)
+bool ObjectManager::Load(std::wstring sceneFilePath, bool allowLegacy)
 {
-	objectList.clear();
-	pickObject.reset();
-	selectedObjectIdx = -1;
-	SceneManager::GetInstance().GetCurrentScene()->ClearScene();
-	objectCount = 0;
 	if (sceneFilePath.empty())
 		return true;
 
@@ -672,7 +812,30 @@ bool ObjectManager::Load(std::wstring sceneFilePath)
 			records.push_back(std::move(record));
 		}
 	}
-	return ImportRecords(records);
+	return ImportRecords(records, allowLegacy);
+}
+
+void ObjectManager::Release()
+{
+	if (auto scene = SceneManager::GetInstance().GetCurrentScene())
+		scene->ClearScene();
+	objectList.clear();
+	pickObject.reset();
+	selectedObjectIdx = -1;
+	selectedModelIdx = -1;
+	objectCount = 0;
+	nextObjectSerial = 0;
+	objectModelNameList.clear();
+	shader.reset();
+	pendingDeleteModelName.clear();
+	modelActionMessage.clear();
+	animationImportMessage.clear();
+	pendingAnimationSource.clear();
+	pendingAnimationChoices.clear();
+	pendingAnimationClipName.clear();
+	pendingAnimationTargetModel.clear();
+	pendingObjectAnimationClip.clear();
+	animationSelectionObject.reset();
 }
 
 void ObjectManager::ShowObjectPickingUI()
@@ -807,4 +970,7 @@ void ObjectManager::ShowBoundingBox(const std::shared_ptr<DebugDrawer>& debugDra
 }
 
 ObjectManager::ObjectManager() = default;
-ObjectManager::~ObjectManager() = default;
+ObjectManager::~ObjectManager()
+{
+	Release();
+}

@@ -24,7 +24,8 @@ public:
 	DepthMapShadow();
 	~DepthMapShadow();
 
-	void Init(const Cube& terrainBounds, const Vector3& lightDirection);
-	void Update(const Cube& terrainBounds, const Vector3& lightDirection);
+	bool Init(const Cube& terrainBounds, const Vector3& lightDirection);
+	bool Update(const Cube& terrainBounds, const Vector3& lightDirection);
+	void Release();
 };
 

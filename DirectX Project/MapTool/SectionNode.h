@@ -46,8 +46,8 @@ private:
 public:
 	void Render(UINT shaderPass = 0);
 
-	void SetVertexBuffer();
-	void UpdateVertexBuffer();
+	bool InitVertexBuffer();
+	bool UpdateVertexBuffer();
 	void SetBoundingBox();
 
 	void Release();

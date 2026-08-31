@@ -14,7 +14,8 @@ private:
 	RenderManager() = default;
 
 public:
-	void Init(const std::shared_ptr<Shader>& shader);
+	bool Init(const std::shared_ptr<Shader>& shader);
+	void Release();
 	void Update();
 	void SetShader(const std::shared_ptr<Shader>& shader);
 

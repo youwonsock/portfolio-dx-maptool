@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Engine/IExecute.h"
+
 class Terrain;
 
 class MapTool : public IExecute
@@ -11,9 +13,7 @@ private:
 	std::shared_ptr<Terrain> terrain;
 
 public:
-	bool IsHealthy() const override;
-	// IExecute을(를) 통해 상속됨
-	void Init() override;
+	bool Init() override;
 	void FixedUpdate() override;
 	void Update() override;
 	void PostUpdate() override;

@@ -5,13 +5,25 @@
 #include "VertexBuffer.h"
 #include "IndexBuffer.h"
 
-void ModelMesh::CreateBuffers()
+bool ModelMesh::InitBuffers()
 {
+	if (!geometry || geometry->GetVertices().empty() || geometry->GetIndices().empty())
+		return false;
 	vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(geometry->GetVertices());
+	if (!vertexBuffer->Init(geometry->GetVertices()))
+	{
+		vertexBuffer.reset();
+		return false;
+	}
 
 	indexBuffer = std::make_shared<IndexBuffer>();
-	indexBuffer->CreateIndexBuffer(geometry->GetIndices());
+	if (!indexBuffer->Init(geometry->GetIndices()))
+	{
+		indexBuffer.reset();
+		vertexBuffer.reset();
+		return false;
+	}
+	return true;
 }
 
 void ModelMesh::MakeGeometry()

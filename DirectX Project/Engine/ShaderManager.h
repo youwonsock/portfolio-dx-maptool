@@ -10,6 +10,6 @@ private:
 
 	std::unordered_map<std::wstring, ShaderDesc> shaders;
 public:
-	ShaderDesc GetEffect(std::wstring fileName);
-	void Clear() { shaders.clear(); }
+	std::optional<ShaderDesc> GetEffect(const std::wstring& fileName);
+	void Release() { shaders.clear(); }
 };

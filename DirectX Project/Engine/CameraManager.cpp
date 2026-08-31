@@ -6,7 +6,7 @@
 
 bool CameraManager::AddCamera(std::wstring name, std::shared_ptr<GameObject> camera)
 {
-	if (camera->GetCamera() == nullptr)
+	if (name.empty() || !camera || camera->GetCamera() == nullptr)
 		return false;
 
 	if (cameraMap.find(name) == cameraMap.end())
@@ -20,9 +20,10 @@ bool CameraManager::AddCamera(std::wstring name, std::shared_ptr<GameObject> cam
 
 bool CameraManager::SetMainCamera(std::wstring name)
 {
-	if (cameraMap.find(name) != cameraMap.end())
+	const auto found = cameraMap.find(name);
+	if (found != cameraMap.end() && found->second && found->second->GetCamera())
 	{
-		mainCamera = cameraMap[name];
+		mainCamera = found->second;
 		return true;
 	}
 
@@ -36,50 +37,61 @@ std::shared_ptr<Camera> CameraManager::GetMainCamera() const
 
 std::shared_ptr<Camera> CameraManager::GetCamera(std::wstring name) const
 {
-	if (cameraMap.find(name) != cameraMap.end())
-		return cameraMap.at(name)->GetCamera();
+	const auto found = cameraMap.find(name);
+	if (found != cameraMap.end() && found->second)
+		return found->second->GetCamera();
 
 	return nullptr;
 }
 
-void CameraManager::Init()
+bool CameraManager::Init()
 {
-	if (cameraMap.size() == 0)
-	{
-		std::shared_ptr<GameObject> camera = std::make_shared<GameObject>();
-		camera->AddComponent(std::make_shared<Camera>());
+	// Init may be called again after a failed scene replacement.  Keep the
+	// manager in a known state and release any camera that was initialized
+	// before a later camera failed.
+	if (cameraMap.empty())
+		return false;
 
-		AddCamera(L"DefaultCamera", camera);
-		SetMainCamera(L"DefaultCamera");
-	}
-	else
+	for (auto& [name, camera] : cameraMap)
+		if (!camera || !camera->Init())
+		{
+			Release();
+			return false;
+		}
+
+	// A camera must be explicitly selected by the application. Picking the
+	// first map entry would hide malformed setup and make the active camera
+	// depend on std::map ordering.
+	if (!mainCamera || !mainCamera->GetCamera())
 	{
-		mainCamera = cameraMap.begin()->second;
+		Release();
+		return false;
 	}
+	return true;
 }
 
 void CameraManager::Update()
 {
 	for (auto& camera : cameraMap)
-		camera.second->Update();
+		if (camera.second) camera.second->Update();
 }
 
 void CameraManager::FixedUpdate()
 {
 	for (auto& camera : cameraMap)
-		camera.second->FixedUpdate();
+		if (camera.second) camera.second->FixedUpdate();
 }
 
 void CameraManager::PostUpdate()
 {
 	for (auto& camera : cameraMap)
-		camera.second->PostUpdate();
+		if (camera.second) camera.second->PostUpdate();
 }
 
 void CameraManager::Release()
 {
 	for(auto& camera : cameraMap)
-		camera.second->Release();
+		if (camera.second) camera.second->Release();
 
 	cameraMap.clear();
 	mainCamera.reset();

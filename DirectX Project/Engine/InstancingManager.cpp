@@ -10,14 +10,38 @@
 #include "Transform.h"
 #include "Shader.h"
 
+bool InstancingManager::Init()
+{
+	Release();
+	sharedBuffer = std::make_shared<InstancingBuffer>();
+	if (!sharedBuffer->Init(MAX_MESH_INSTANCE))
+	{
+		Release();
+		return false;
+	}
+	return true;
+}
+
+void InstancingManager::Release()
+{
+	if (sharedBuffer)
+		sharedBuffer->Release();
+	sharedBuffer.reset();
+	workingStats = {};
+	lastMainStats = {};
+	lastShadowStats = {};
+}
+
 void InstancingManager::Render(std::vector<std::shared_ptr<GameObject>>& gameObjects, bool renderShadow)
 {
 	this->renderShadow = renderShadow;
 	workingStats = {};
-	workingStats.visibleObjects = static_cast<std::uint32_t>(gameObjects.size());
+	workingStats.visibleObjects = static_cast<std::uint32_t>(std::count_if(
+		gameObjects.begin(), gameObjects.end(), [](const auto& object) { return object != nullptr; }));
 
 	ClearData();
-	ClearBuffer();
+	if (!sharedBuffer)
+		return;
 
 	RenderMeshRenderer(gameObjects);
 	RenderModelRenderer(gameObjects);
@@ -34,7 +58,7 @@ void InstancingManager::RenderMeshRenderer(std::vector<std::shared_ptr<GameObjec
 
 	for (auto& gameObject : gameObjects)
 	{
-		if (gameObject->GetMeshRenderer() == nullptr)
+		if (!gameObject || !gameObject->GetTransform() || gameObject->GetMeshRenderer() == nullptr)
 			continue;
 
 		const InstanceID instanceID = gameObject->GetMeshRenderer()->GetInstanceID();
@@ -44,24 +68,28 @@ void InstancingManager::RenderMeshRenderer(std::vector<std::shared_ptr<GameObjec
 	for (auto& pair : cache)
 	{
 		const std::vector<std::shared_ptr<GameObject>>& gameObjects = pair.second;
-		++workingStats.instanceGroups;
-		workingStats.staticInstances += static_cast<std::uint32_t>(gameObjects.size());
-		++workingStats.drawBatches;
-
-		const InstanceID instanceID = pair.first;
-
-		for(int i = 0; i < gameObjects.size(); ++i)
+		for (size_t begin = 0; begin < gameObjects.size(); begin += MAX_MESH_INSTANCE)
 		{
-			const std::shared_ptr<GameObject>& gameObj = gameObjects[i];
+			const size_t end = (std::min)(begin + static_cast<size_t>(MAX_MESH_INSTANCE), gameObjects.size());
+			++workingStats.instanceGroups;
+			workingStats.staticInstances += static_cast<std::uint32_t>(end - begin);
+			++workingStats.drawBatches;
+			sharedBuffer->ClearData();
+			for (size_t index = begin; index < end; ++index)
+			{
+				const std::shared_ptr<GameObject>& gameObj = gameObjects[index];
+				if (!gameObj || !gameObj->GetTransform())
+					continue;
 
-			InstancingData data;
-			data.world = gameObj->GetTransform()->GetWorldMatrix();
+				InstancingData data;
+				data.world = gameObj->GetTransform()->GetWorldMatrix();
 
-			AddData(instanceID, data);
+				if (!sharedBuffer->AddData(data))
+					return;
+			}
+			if (gameObjects[begin] && gameObjects[begin]->GetMeshRenderer())
+				gameObjects[begin]->GetMeshRenderer()->RenderInstancing(sharedBuffer);
 		}
-
-		std::shared_ptr<InstancingBuffer>& buffer = buffers[instanceID];
-		gameObjects[0]->GetMeshRenderer()->RenderInstancing(buffer);
 	}
 }
 
@@ -71,7 +99,7 @@ void InstancingManager::RenderModelRenderer(std::vector<std::shared_ptr<GameObje
 
 	for(auto& gameObject : gameObjects)
 	{
-		if (gameObject->GetModelRenderer() == nullptr)
+		if (!gameObject || !gameObject->GetTransform() || gameObject->GetModelRenderer() == nullptr)
 			continue;
 
 		const InstanceID instanceID = gameObject->GetModelRenderer()->GetInstanceID();
@@ -83,6 +111,9 @@ void InstancingManager::RenderModelRenderer(std::vector<std::shared_ptr<GameObje
 	for (auto& pair : cache)
 	{
 		const std::vector<std::shared_ptr<GameObject>>& groupedObjects = pair.second;
+		if (groupedObjects.empty() || !groupedObjects.front() ||
+			!groupedObjects.front()->GetModelRenderer())
+			continue;
 		const InstanceID instanceID = pair.first;
 		auto modelRenderer = groupedObjects.front()->GetModelRenderer();
 
@@ -96,53 +127,43 @@ void InstancingManager::RenderModelRenderer(std::vector<std::shared_ptr<GameObje
 			workingStats.staticInstances += static_cast<std::uint32_t>(groupedObjects.size());
 		const std::uint32_t meshCount = modelRenderer->GetModel()
 			? modelRenderer->GetModel()->GetMeshCount() : 0u;
+		// Static meshes can use the full shared 1000-instance buffer.  Animated
+		// models retain the shader's 500-bone-palette limit per draw.
+		const size_t instanceCapacity = animated
+			? static_cast<size_t>(MAX_MODEL_INSTANCE)
+			: static_cast<size_t>(MAX_MESH_INSTANCE);
 		const std::uint32_t chunks = static_cast<std::uint32_t>(
-			(groupedObjects.size() + MAX_MODEL_INSTANCE - 1u) / MAX_MODEL_INSTANCE);
+			(groupedObjects.size() + instanceCapacity - 1u) / instanceCapacity);
 		workingStats.drawBatches += meshCount * chunks;
 		modelRenderer->SetPass(renderShadow ? (animated ? 3 : 2) : (animated ? 1 : 0));
 
-		for (size_t begin = 0; begin < groupedObjects.size(); begin += MAX_MODEL_INSTANCE)
+		for (size_t begin = 0; begin < groupedObjects.size(); begin += instanceCapacity)
 		{
 			auto keyFramesDesc = std::make_shared<InstancedKeyFrameDesc>();
-			const size_t end = (std::min)(begin + static_cast<size_t>(MAX_MODEL_INSTANCE), groupedObjects.size());
-
-			if (buffers.find(instanceID) == buffers.end())
-				buffers[instanceID] = std::make_shared<InstancingBuffer>();
-			std::shared_ptr<InstancingBuffer>& buffer = buffers[instanceID];
-			buffer->ClearData();
+			const size_t end = (std::min)(begin + instanceCapacity, groupedObjects.size());
+			sharedBuffer->ClearData();
 
 			for (size_t index = begin; index < end; ++index)
 			{
 				const auto& gameObject = groupedObjects[index];
+				if (!gameObject || !gameObject->GetTransform() || !gameObject->GetModelRenderer())
+					continue;
 				InstancingData data{gameObject->GetTransform()->GetWorldMatrix()};
-				buffer->AddData(data);
+				if (!sharedBuffer->AddData(data))
+					return;
 
 				keyFramesDesc->keyframes[index - begin] = gameObject->GetModelRenderer()->GetKeyFrameDesc();
 			}
 
-			modelRenderer->GetShader()->PushInstancedKeyFrameData(*keyFramesDesc);
-			modelRenderer->RenderInstancing(buffer);
+			if (animated && !modelRenderer->GetShader()->PushInstancedKeyFrameData(*keyFramesDesc))
+				return;
+			modelRenderer->RenderInstancing(sharedBuffer);
 		}
 	}
 }
 
-void InstancingManager::AddData(InstanceID instanceID, InstancingData& data)
-{
-	if (buffers.find(instanceID) == buffers.end())
-		buffers[instanceID] = std::make_shared<InstancingBuffer>();
-
-	buffers[instanceID]->AddData(data);
-}
-
 void InstancingManager::ClearData()
 {
-	for(auto& buffer : buffers)
-	{
-		buffer.second->ClearData();
-	}
-}
-
-void InstancingManager::ClearBuffer()
-{
-	buffers.clear();
+	if (sharedBuffer)
+		sharedBuffer->ClearData();
 }

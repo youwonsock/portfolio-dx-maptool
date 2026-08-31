@@ -12,6 +12,8 @@
 #include "DebugDrawer.h"
 #include "StaticLOD.h"
 #include "DXCore/AssetLocator.h"
+#include "DXCore/BinaryIO.h"
+#include "DXCore/ModelAssetManifest.h"
 #include "Engine/Material.h"
 #include "Engine/Model.h"
 #include "Engine/ModelRenderer.h"
@@ -66,6 +68,364 @@ ImVec2 FileDialogMinSize()
 	const ImVec2 maxSize = FileDialogMaxSize();
 	return ImVec2((std::min)(820.0f, maxSize.x), (std::min)(520.0f, maxSize.y));
 }
+
+std::filesystem::path ResolveModelAssetPath(const std::string& requestedAssetId,
+	bool allowLegacy)
+{
+	auto& locator = dx::AssetLocator::Instance();
+	const std::string assetId = locator.CanonicalId(requestedAssetId);
+	if (const auto resolved = locator.Resolve(assetId))
+		return *resolved;
+
+	const std::wstring modelName = Utils::StringToWString(assetId);
+	const auto folder = locator.Root() / L"Models" / modelName;
+	const auto descriptor = folder / (modelName + L".asset.xml");
+	if (std::filesystem::is_regular_file(descriptor))
+		return descriptor;
+
+	if (allowLegacy)
+	{
+		const auto legacyModel = folder / modelName;
+		std::error_code error;
+		if (std::filesystem::is_regular_file(legacyModel.wstring() + L".mesh", error) &&
+			std::filesystem::is_regular_file(legacyModel.wstring() + L".xml", error))
+			return legacyModel;
+	}
+	return {};
+}
+
+bool IsRegularFile(const std::filesystem::path& path)
+{
+	std::error_code error;
+	return !path.empty() && std::filesystem::is_regular_file(path, error);
+}
+
+bool ValidateMapResources(const dx::MapDocument& document,
+	const std::filesystem::path& mapPath, std::string& errorMessage,
+	bool allowLegacyModels)
+{
+	const auto& locator = dx::AssetLocator::Instance();
+	const auto checkTexture = [&](const std::string& assetId,
+		std::shared_ptr<Texture>* loaded = nullptr) {
+		const auto path = ResolveStoredPath(assetId, mapPath);
+		if (!IsRegularFile(path))
+			return false;
+		if (loaded)
+		{
+			const auto texture = ResourceManager::GetInstance().Load<Texture>(
+				Utils::StringToWString(assetId), path.wstring(), false);
+			if (!texture || !texture->GetShaderResourceView())
+				return false;
+			*loaded = texture;
+		}
+		return true;
+	};
+
+	std::shared_ptr<Texture> baseTexture;
+	if (document.baseTextureAssetId.empty() ||
+		!checkTexture(document.baseTextureAssetId, &baseTexture))
+	{
+		errorMessage = "Required terrain texture could not be loaded: " + document.baseTextureAssetId;
+		return false;
+	}
+	for (const auto& assetId : document.splatTextureAssetIds)
+	{
+		std::shared_ptr<Texture> splatTexture;
+		if (!checkTexture(assetId, &splatTexture))
+		{
+			errorMessage = "Required splat texture could not be loaded: " + assetId;
+			return false;
+		}
+	}
+
+	// v1 stores the height and alpha payloads in sidecar files.  Validate the
+	// sidecars (including their dimensions and decoded bytes) before the
+	// current terrain generation is released, just like embedded DXMP data.
+	if (document.migratedFromV1)
+	{
+		const auto heightPath = ResolveStoredPath(document.legacySources.heightMapPath, mapPath);
+		if (!IsRegularFile(heightPath))
+		{
+			errorMessage = "Legacy height-map sidecar is unavailable";
+			return false;
+		}
+		auto heightTexture = std::make_shared<Texture>();
+		if (!heightTexture->Load(heightPath.wstring()))
+		{
+			errorMessage = "Legacy height-map sidecar could not be loaded";
+			return false;
+		}
+		const auto heightInfo = heightTexture->GetInfo();
+		DirectX::TexMetadata heightMetadata{};
+		const DirectX::Image* heightImage = nullptr;
+		if (heightInfo)
+		{
+			heightMetadata = heightInfo->GetMetadata();
+			heightImage = heightInfo->GetImage(0, 0, 0);
+		}
+		if (!heightImage || !heightImage->pixels ||
+			heightMetadata.width != document.settings.width ||
+			heightMetadata.height != document.settings.height ||
+			heightImage->rowPitch < static_cast<std::size_t>(document.settings.width) * 4u)
+		{
+			errorMessage = "Legacy height-map sidecar dimensions are invalid";
+			return false;
+		}
+
+		const auto splatPath = ResolveStoredPath(document.legacySources.splatDescriptorPath, mapPath);
+		dx::BinaryReader splatReader(splatPath, 8ull * 1024ull * 1024ull);
+		if (!splatReader.IsOpen())
+		{
+			errorMessage = "Legacy splat descriptor is unavailable";
+			return false;
+		}
+		std::array<std::string, 4> sidecarIds{};
+		std::string alphaPathString;
+		bool sidecarRead = true;
+		for (auto& id : sidecarIds)
+			sidecarRead = sidecarRead && splatReader.ReadString(id, 32u * 1024u);
+		sidecarRead = sidecarRead && splatReader.ReadString(alphaPathString, 32u * 1024u);
+		if (!sidecarRead || alphaPathString.empty() || sidecarIds != document.splatTextureAssetIds)
+		{
+			errorMessage = "Legacy splat descriptor is invalid";
+			return false;
+		}
+		const std::filesystem::path alphaPath = ResolveStoredPath(alphaPathString, mapPath);
+		if (!IsRegularFile(alphaPath))
+		{
+			errorMessage = "Legacy alpha sidecar is unavailable";
+			return false;
+		}
+		auto alphaTexture = std::make_shared<Texture>();
+		if (!alphaTexture->Load(alphaPath.wstring()))
+		{
+			errorMessage = "Legacy alpha sidecar could not be loaded";
+			return false;
+		}
+		std::vector<BYTE> alphaBytes;
+		alphaTexture->GetTextureRGBAData(alphaBytes);
+		if (alphaBytes.size() != static_cast<std::size_t>(document.settings.width) *
+			document.settings.height * 4u)
+		{
+			errorMessage = "Legacy alpha sidecar dimensions are invalid";
+			return false;
+		}
+	}
+
+	const auto shaderRoot = locator.Root() / L"Shader" / L"MapToolShader";
+	const auto requireShader = [&](const char* key, const std::wstring& filename,
+		std::initializer_list<const char*> requiredVariables,
+		std::initializer_list<const char*> requiredBuffers) {
+		const auto path = shaderRoot / filename;
+		if (!IsRegularFile(path))
+		{
+			errorMessage = "Required shader is unavailable: " + path.string();
+			return std::shared_ptr<Shader>{};
+		}
+		auto shader = ResourceManager::GetInstance().Load<Shader>(
+			Utils::StringToWString(key), path.wstring(), false);
+		if (!shader)
+		{
+			errorMessage = "Required shader could not be initialized: " + path.string();
+			return std::shared_ptr<Shader>{};
+		}
+		for (const auto* variableName : requiredVariables)
+			if (!variableName || !shader->GetVariable(variableName))
+			{
+				errorMessage = "Required shader variable is unavailable: " +
+					std::string(variableName ? variableName : "<empty>");
+				return std::shared_ptr<Shader>{};
+			}
+		for (const auto* bufferName : requiredBuffers)
+			if (!bufferName || !shader->GetConstantBuffer(bufferName))
+			{
+				errorMessage = "Required shader constant buffer is unavailable: " +
+					std::string(bufferName ? bufferName : "<empty>");
+				return std::shared_ptr<Shader>{};
+			}
+		return shader;
+	};
+	if (!requireShader("MapToolShader", L"MapToolShader.fx",
+		{"DiffuseMap", "MapAlphaTexture", "Texture1", "Texture2", "Texture3", "Texture4",
+			"ShadowMap", "EnableDepthShadow"},
+		{"GlobalBuffer", "TransformBuffer", "ShadowBuffer", "LightBuffer", "MaterialBuffer"}) ||
+		!requireShader("ObjectShader", L"ObjectShader.fx",
+		{"DiffuseMap", "NormalMap", "SpecularMap", "ShadowMap", "EnableNormalMapping",
+			"EnableDepthShadow", "HasNormalMap", "BoneIndex", "TransformMap"},
+		{"GlobalBuffer", "TransformBuffer", "ShadowBuffer", "LightBuffer", "MaterialBuffer",
+			"InstancedKeyframeBuffer"}) ||
+		!requireShader("SkyboxShader", L"SkyBox.fx", {"CubeMapTexture"},
+		{"GlobalBuffer", "TransformBuffer"}) ||
+		!requireShader("DebugDrawerShader", L"DebugShader.fx",
+		{"WorldD", "ViewD", "ProjectionD"}, {}))
+		return false;
+	if (!ResourceManager::GetInstance().Get<Mesh>(L"Cube") ||
+		!ResourceManager::GetInstance().Get<Mesh>(L"Sphere"))
+	{
+		errorMessage = "Required built-in mesh resources are unavailable";
+		return false;
+	}
+	const auto cubemapPath = locator.Resolve("ENV_FantasySky_01");
+	if (!cubemapPath || !IsRegularFile(*cubemapPath))
+	{
+		errorMessage = "Required cubemap asset is unavailable: ENV_FantasySky_01";
+		return false;
+	}
+	Texture cubemapProbe;
+	if (!cubemapProbe.LoadCubemapTexture(cubemapPath->wstring()))
+	{
+		errorMessage = "Required cubemap asset is invalid: ENV_FantasySky_01";
+		return false;
+	}
+
+	for (const auto& object : document.objects)
+	{
+		const bool legacyModelsAllowed = document.migratedFromV1 || allowLegacyModels;
+		const auto modelPath = ResolveModelAssetPath(object.assetId, legacyModelsAllowed);
+		if (!IsRegularFile(modelPath))
+		{
+			errorMessage = "Debug preset model is unavailable: " + object.assetId;
+			return false;
+		}
+
+		const std::string canonicalId = locator.CanonicalId(object.assetId);
+		std::shared_ptr<Model> model;
+		const auto filename = modelPath.filename().wstring();
+		if (filename.size() >= 10 && filename.ends_with(L".asset.xml"))
+		{
+			auto manifest = dx::LoadModelAssetManifest(modelPath);
+			if (!manifest || !IsRegularFile(manifest->meshPath) ||
+				(!manifest->materialPath.empty() && !IsRegularFile(manifest->materialPath)) ||
+				std::any_of(manifest->animations.begin(), manifest->animations.end(),
+					[](const auto& animation) { return !IsRegularFile(animation.path); }))
+			{
+				errorMessage = "Declared model dependency is unavailable: " + object.assetId;
+				return false;
+			}
+			model = ResourceManager::GetInstance().Load<Model>(
+				Utils::StringToWString(canonicalId), modelPath.wstring(), false);
+		}
+		else if (legacyModelsAllowed)
+		{
+			// Legacy model bundles are legal only while importing a DXMP v1 map;
+			// keep the legacy parser explicit instead of downgrading normal loads.
+			model = std::make_shared<Model>();
+			auto legacyBase = modelPath;
+			if (legacyBase.extension() == L".mesh")
+				legacyBase.replace_extension();
+			if (!model->LoadLegacy(legacyBase.wstring()))
+				model.reset();
+		}
+		if (!model)
+		{
+			errorMessage = "Debug preset model could not be loaded: " + object.assetId;
+			return false;
+		}
+		if (!object.animationClip.empty() &&
+			!model->GetAnimationByName(Utils::StringToWString(object.animationClip)))
+		{
+			errorMessage = "Debug preset animation clip is unavailable: " + object.animationClip;
+			return false;
+		}
+	}
+	return true;
+}
+
+std::vector<float> BuildEvidenceHeightField(UINT width, PortfolioEvidenceView view)
+{
+	const size_t count = static_cast<size_t>(width) * width;
+	std::vector<float> heights(count, 0.0f);
+	const float halfExtent = (static_cast<float>(width) - 1.0f) * 0.5f;
+
+	for (UINT row = 0; row < width; ++row)
+	{
+		for (UINT col = 0; col < width; ++col)
+		{
+			const float x = static_cast<float>(col) - halfExtent;
+			const float z = -(static_cast<float>(row) - halfExtent);
+			float height = 0.0f;
+
+			switch (view)
+			{
+			case PortfolioEvidenceView::QuadTree:
+			case PortfolioEvidenceView::FrustumCulling:
+			{
+				const float hillA = 32.0f * std::exp(
+					-(((x + 150.0f) * (x + 150.0f) + (z - 110.0f) * (z - 110.0f)) / 18000.0f));
+				const float hillB = 22.0f * std::exp(
+					-(((x - 190.0f) * (x - 190.0f) + (z + 130.0f) * (z + 130.0f)) / 12000.0f));
+				height = hillA + hillB + 3.0f * std::sin(x / 45.0f) * std::cos(z / 55.0f);
+				break;
+			}
+			case PortfolioEvidenceView::HeightMap:
+			{
+				const float dx = x + 96.0f;
+				const float distance = std::sqrt(dx * dx + z * z);
+				const float falloff = (std::max)(0.0f, 1.0f - distance / 96.0f);
+				height = 18.0f * falloff * falloff;
+				break;
+			}
+			case PortfolioEvidenceView::Lod:
+				height = 10.0f * std::sin(x / 80.0f) * std::cos(z / 96.0f) +
+					14.0f * std::exp(-(x * x + z * z) / 90000.0f);
+				break;
+			default:
+				break;
+			}
+
+			heights[static_cast<size_t>(row) * width + col] = height;
+		}
+	}
+	return heights;
+}
+
+std::vector<std::uint8_t> BuildEvidenceSplatRgba(UINT width)
+{
+	const size_t count = static_cast<size_t>(width) * width;
+	std::vector<std::uint8_t> rgba(count * 4u, 0u);
+	const UINT half = (width - 1u) / 2u;
+	for (UINT row = 0; row < width; ++row)
+	{
+		for (UINT col = 0; col < width; ++col)
+		{
+			const UINT channel = (row < half ? 0u : 2u) + (col < half ? 0u : 1u);
+			rgba[(static_cast<size_t>(row) * width + col) * 4u + channel] = 255u;
+		}
+	}
+	return rgba;
+}
+
+dx::MapObjectRecord MakeEvidenceKnight(float x, float z, float yawDegrees,
+	float scale, std::string animationClip)
+{
+	dx::MapObjectRecord record;
+	record.assetId = "Knight";
+	record.animationClip = std::move(animationClip);
+	record.transform.position = {x, 0.0f, z};
+	record.transform.rotationRadians = {0.0f, XMConvertToRadians(yawDegrees), 0.0f};
+	record.transform.scale = {scale, scale, scale};
+	return record;
+}
+
+void AddEvidenceKnightGrid(std::vector<dx::MapObjectRecord>& objects, int side,
+	float spacing, float scale, const std::vector<std::string>& animationClips)
+{
+	const float half = static_cast<float>(side - 1) * 0.5f;
+	for (int row = 0; row < side; ++row)
+	{
+		for (int col = 0; col < side; ++col)
+		{
+			const size_t index = static_cast<size_t>(row) * side + col;
+			const std::string clip = animationClips.empty()
+				? std::string{} : animationClips[index % animationClips.size()];
+			const float yaw = animationClips.size() > 1
+				? static_cast<float>((index % 4u) * 90u) : 0.0f;
+			objects.push_back(MakeEvidenceKnight(
+				(static_cast<float>(col) - half) * spacing,
+				(static_cast<float>(row) - half) * spacing, yaw, scale, clip));
+		}
+	}
+}
 }
 
 
@@ -91,25 +451,83 @@ Terrain::Terrain()
 
 Terrain::~Terrain()
 {
+	Release();
 }
 
 // -------------------------------------------------------------------------------
 // ------------------------------component functions -----------------------------
 // -------------------------------------------------------------------------------
 
-void Terrain::Init()
+bool Terrain::Init()
 {
-	ready = LoadMapData(L"");
+	Release();
+	try
+	{
+		ready = LoadMapData(L"");
+	}
+	catch (const std::exception& error)
+	{
+		statusMessage = "Terrain initialization failed: " + std::string(error.what());
+		ReportMapStatus(statusMessage);
+		Release();
+	}
+	return ready;
+}
+
+void Terrain::Release()
+{
+	ready = false;
+	evidenceSessionActive = false;
+	evidenceSnapshot = EvidenceSessionSnapshot{};
+	allowLegacyModelAssets = false;
+	ClearEvidenceDebug();
+	if (spaceDivideTree)
+		spaceDivideTree->Release();
+	if (mapRenderer)
+		mapRenderer->Release();
+	if (heightMap)
+		heightMap->Release();
+	if (splatting)
+		splatting->Release();
+	if (shader)
+	{
+		if (auto diffuse = shader->GetSRV("DiffuseMap"))
+			diffuse->SetResource(nullptr);
+	}
+	texture.reset();
+	retiredBaseTexture.reset();
+	shader.reset();
+	std::vector<PNCTVertex>().swap(vertices);
+	std::vector<UINT>().swap(indices);
+	std::vector<UINT>().swap(leafNodeIndexList);
+	std::vector<Vector3>().swap(faceNormalList);
+	std::vector<int>().swap(normalVectorLookTable);
+	rowNum = colNum = rowCellNum = colCellNum = vertexCount = faceCount = 0;
+	devideTreeDepth = 0;
+	currentMapPath.clear();
+	baseTexturePath.clear();
+	heightMapFilePath.clear();
+	splattingDataPath.clear();
+	sceneFilePath.clear();
 }
 
 void Terrain::Update()
 {
+	if (!ready)
+	{
+		UpdateEvidenceDebug();
+		return;
+	}
+
 	const bool imguiOwnsMouse = ImGui::GetCurrentContext() != nullptr &&
 		ImGui::GetIO().WantCaptureMouse;
 	{
 		if (InputManager::GetInstance().GetMouseState(0) > KeyState::UP && !imguiOwnsMouse)
 		{
-			auto& ray = CameraManager::GetInstance().GetMainCamera()->GetRay();
+			auto mainCamera = CameraManager::GetInstance().GetMainCamera();
+			if (!mainCamera)
+				return;
+			auto& ray = mainCamera->GetRay();
 			const auto pickHit = picking->FindPickFace(ray, leafNodeIndexList, spaceDivideTree->leafNodeMap);
 
 			if (pickHit)
@@ -129,7 +547,9 @@ void Terrain::Update()
 					break;
 				case(Mode_Splatting):
 					picking->FindChangeVertex(pickPoint, brushSize, spaceDivideTree->leafNodeMap.size(), pickNode, vertices);
-					splatting->TillingTexture(pickPoint, brushSize, vertices, picking->UpdateVertexIdxList);
+					if (!splatting->TillingTexture(pickPoint, brushSize, vertices,
+						picking->UpdateVertexIdxList))
+						statusMessage = "Splat alpha texture update failed";
 					break;
 				case(Mode_Object):
 					if(InputManager::GetInstance().GetMouseState(0) == KeyState::PUSH)
@@ -173,23 +593,32 @@ void Terrain::PostUpdate()
 		{
 			if (ImGui::MenuItem("Save"))
 			{
-				save = true;
-				load = false;
-				create = false;
+				if (EndEvidenceSession(true))
+				{
+					save = true;
+					load = false;
+					create = false;
+				}
 				ImGuiFileDialog::Instance()->Close();
 			}
 			if (ImGui::MenuItem("Load"))
 			{
-				load = true;
-				save = false;
-				create = false;
+				if (EndEvidenceSession(true))
+				{
+					load = true;
+					save = false;
+					create = false;
+				}
 				ImGuiFileDialog::Instance()->Close();
 			}
 			if (ImGui::MenuItem("Create"))
 			{
-				create = true;
-				save = false;
-				load = false;
+				if (EndEvidenceSession(true))
+				{
+					create = true;
+					save = false;
+					load = false;
+				}
 				ImGuiFileDialog::Instance()->Close();
 			}
 			ImGui::EndMenu();
@@ -273,9 +702,8 @@ void Terrain::PostUpdate()
 
 					if (ImGui::Button("Create"))
 					{
-						LoadMapData(L"");
-
-						create = false;
+						if (EndEvidenceSession(true) && LoadMapData(L""))
+							create = false;
 					}
 					if (ImGui::Button("Cancel"))
 						create = false;
@@ -343,7 +771,10 @@ void Terrain::PostUpdate()
 	if (showEvidenceInspector)
 		DrawEvidenceInspector();
 	else
+	{
+		EndEvidenceSession(false);
 		ClearEvidenceDebug();
+	}
 }
 
 void Terrain::ShowDefaultTextureUI()
@@ -381,14 +812,18 @@ void Terrain::ShowDefaultTextureUI()
 					std::error_code error;
 					auto relative = std::filesystem::relative(
 						selected, dx::AssetLocator::Instance().Root(), error);
-					if (shader)
-						shader->GetSRV("DiffuseMap")->SetResource(nullptr);
+					auto diffuse = shader ? shader->GetSRV("DiffuseMap") : nullptr;
+					if (!diffuse || FAILED(diffuse->SetResource(replacement->GetShaderResourceView().Get())))
+					{
+						statusMessage = "Default terrain texture could not be bound: " + selected.string();
+						ReportMapStatus(statusMessage);
+						ImGuiFileDialog::Instance()->Close();
+						return;
+					}
 					retiredBaseTexture = std::move(texture);
 					texture = std::move(replacement);
 					baseTextureAssetId = error ? selected.generic_string() : relative.generic_string();
 					baseTexturePath = selected.wstring();
-					if (shader)
-						shader->GetSRV("DiffuseMap")->SetResource(texture->GetShaderResourceView().Get());
 					statusMessage = "Default terrain texture changed: " + baseTextureAssetId;
 				}
 				else
@@ -404,12 +839,23 @@ void Terrain::ShowDefaultTextureUI()
 
 void Terrain::Render()
 {
+	if (!ready)
+		return;
+
 	const Cube bounds = ComputeTerrainBounds();
-	mapRenderer->BeginShadow(bounds);
+	if (!mapRenderer->BeginShadow(bounds))
+	{
+		ReportMapStatus("Terrain shadow pass could not begin");
+		return;
+	}
 	RenderContext shadowContext{RenderPass::Shadow, mapRenderer->GetShadowCamera()};
 	spaceDivideTree->Render(shadowContext);
 	SceneManager::GetInstance().GetCurrentScene()->RenderShadowMap(shadowContext);
-	mapRenderer->EndShadow();
+	if (!mapRenderer->EndShadow())
+	{
+		ReportMapStatus("Terrain shadow pass could not finish");
+		return;
+	}
 
 	spaceDivideTree->Render({RenderPass::Main, CameraManager::GetInstance().GetMainCamera().get()});
 
@@ -463,15 +909,21 @@ dx::MapDocument Terrain::BuildDocument() const
 
 bool Terrain::LoadMapData(const std::wstring& requestedPath)
 {
-	ready = false;
+	try
+	{
 	dx::MapDocument document;
 	std::filesystem::path path(requestedPath);
 	if (requestedPath.empty())
 	{
+		if (mapDataDesc.devideTreeDepth < 0)
+		{
+			statusMessage = "Invalid map settings: tree depth cannot be negative";
+			ReportMapStatus(statusMessage);
+			return false;
+		}
 		document.settings.width = static_cast<std::uint32_t>(mapDataDesc.colNum);
 		document.settings.height = static_cast<std::uint32_t>(mapDataDesc.rowNum);
-		document.settings.treeDepth = static_cast<std::uint32_t>(
-			mapDataDesc.devideTreeDepth < 0 ? 0 : mapDataDesc.devideTreeDepth);
+		document.settings.treeDepth = static_cast<std::uint32_t>(mapDataDesc.devideTreeDepth);
 		document.settings.cellDistance = mapDataDesc.cellDistance;
 		document.settings.importHeightScale = mapDataDesc.heightScale;
 		document.baseTextureAssetId = DefaultTerrainAssetId;
@@ -493,6 +945,87 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 		document = result.document;
 	}
 
+	const std::string successMessage = document.migratedFromV1
+		? "Loaded legacy v1 map (next save writes DXMP v" +
+		std::to_string(dx::MapDocument::CurrentVersion) + ")" :
+		(requestedPath.empty() ? "Created a new map" :
+			"Loaded DXMP v" + std::to_string(dx::MapDocument::CurrentVersion) +
+			": " + path.string());
+	return ApplyMapDocument(document, path, false, successMessage);
+	}
+	catch (const std::exception& error)
+	{
+		statusMessage = "Map load failed: " + std::string(error.what());
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+}
+
+bool Terrain::ApplyMapDocument(const dx::MapDocument& document,
+	const std::filesystem::path& sourcePath, bool strictObjectAssets,
+	const std::string& successMessage, bool restoreOnFailure,
+	bool allowLegacyModels)
+{
+	std::optional<EvidenceSessionSnapshot> previousSnapshot;
+	if (restoreOnFailure && ready)
+	{
+		try
+		{
+			previousSnapshot.emplace();
+			CaptureSessionSnapshot(*previousSnapshot);
+		}
+		catch (const std::exception& error)
+		{
+			statusMessage = "Map replacement snapshot failed: " + std::string(error.what());
+			ReportMapStatus(statusMessage);
+			return false;
+		}
+	}
+
+	try
+	{
+		const bool applied = ApplyMapDocumentInternal(document, sourcePath,
+			strictObjectAssets, successMessage, false, allowLegacyModels);
+		if (!applied && previousSnapshot && !ready)
+		{
+			try
+			{
+				if (!RestoreSessionSnapshot(*previousSnapshot, "Restored previous map"))
+					return false;
+			}
+			catch (const std::exception& error)
+			{
+				ReportMapStatus("Previous map restoration failed: " + std::string(error.what()));
+				return false;
+			}
+		}
+		return applied;
+	}
+	catch (const std::exception& error)
+	{
+		if (previousSnapshot && !ready)
+		{
+			try
+			{
+				if (RestoreSessionSnapshot(*previousSnapshot, "Restored previous map"))
+					return false;
+			}
+			catch (const std::exception& restoreError)
+			{
+				ReportMapStatus("Previous map restoration failed: " + std::string(restoreError.what()));
+			}
+		}
+		ReportMapStatus("Map replacement failed: " + std::string(error.what()));
+		return false;
+	}
+}
+
+bool Terrain::ApplyMapDocumentInternal(const dx::MapDocument& document,
+	const std::filesystem::path& sourcePath, bool strictObjectAssets,
+	const std::string& successMessage, bool restoreOnFailure,
+	bool allowLegacyModels)
+{
+	(void)strictObjectAssets;
 	const auto validation = dx::Validate(document.settings);
 	if (!validation)
 	{
@@ -501,55 +1034,178 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 		return false;
 	}
 
+	const size_t expectedVertexCount = static_cast<size_t>(document.settings.width) *
+		document.settings.height;
+	if (!document.migratedFromV1 && document.worldHeights.size() != expectedVertexCount)
+	{
+		statusMessage = "Height data size does not match map settings";
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+	if (!document.migratedFromV1 && document.splatRgba.size() != expectedVertexCount * 4u)
+	{
+		statusMessage = "Splat data size does not match map settings";
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+	if (!document.migratedFromV1 && std::any_of(document.worldHeights.begin(),
+		document.worldHeights.end(), [](float value) { return !std::isfinite(value); }))
+	{
+		statusMessage = "Height data contains a non-finite value";
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+	for (const auto& object : document.objects)
+	{
+		const auto finite = [](const dx::Float3& value)
+		{
+			return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+		};
+		if (object.assetId.empty() || !finite(object.transform.position) ||
+			!finite(object.transform.rotationRadians) || !finite(object.transform.scale) ||
+			object.transform.scale.x <= 0.0f || object.transform.scale.y <= 0.0f ||
+			object.transform.scale.z <= 0.0f)
+		{
+			statusMessage = "Object transform data is invalid";
+			ReportMapStatus(statusMessage);
+			return false;
+		}
+	}
+	std::string assetError;
+	if (!ValidateMapResources(document, sourcePath, assetError, allowLegacyModels))
+	{
+		statusMessage = assetError;
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+
+	const std::filesystem::path mapPath = sourcePath;
+	if (document.baseTextureAssetId.empty())
+	{
+		statusMessage = "Map does not declare a base terrain texture";
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+	const std::string effectiveBaseTextureId = document.baseTextureAssetId;
+	const std::filesystem::path effectiveBaseTexturePath =
+		ResolveStoredPath(effectiveBaseTextureId, mapPath);
+	if (!IsRegularFile(effectiveBaseTexturePath))
+	{
+		statusMessage = "Required terrain texture is unavailable: " + effectiveBaseTextureId;
+		ReportMapStatus(statusMessage);
+		return false;
+	}
+
+	std::filesystem::path newHeightMapPath;
+	std::filesystem::path newSplattingDataPath;
+	std::filesystem::path newSceneFilePath;
+	if (document.migratedFromV1)
+	{
+		newHeightMapPath = ResolveStoredPath(document.legacySources.heightMapPath, mapPath);
+		newSplattingDataPath = ResolveStoredPath(document.legacySources.splatDescriptorPath, mapPath);
+		newSceneFilePath = ResolveStoredPath(document.legacySources.scenePath, mapPath);
+		if (!IsRegularFile(newHeightMapPath) || !IsRegularFile(newSplattingDataPath) ||
+			(!document.legacySources.scenePath.empty() && !IsRegularFile(newSceneFilePath)))
+		{
+			statusMessage = "Legacy map sidecar data is unavailable";
+			ReportMapStatus(statusMessage);
+			return false;
+		}
+	}
+
+	std::optional<EvidenceSessionSnapshot> previousSnapshot;
+	if (restoreOnFailure && ready)
+	{
+		try
+		{
+			previousSnapshot.emplace();
+			CaptureSessionSnapshot(*previousSnapshot);
+		}
+		catch (const std::exception& error)
+		{
+			statusMessage = "Map replacement snapshot failed: " + std::string(error.what());
+			ReportMapStatus(statusMessage);
+			return false;
+		}
+	}
+	const auto restorePrevious = [&]() -> bool
+	{
+		if (!previousSnapshot)
+			return false;
+		try
+		{
+			return RestoreSessionSnapshot(*previousSnapshot, "Restored previous map");
+		}
+		catch (const std::exception& error)
+		{
+			ReportMapStatus("Previous map restoration failed: " + std::string(error.what()));
+			return false;
+		}
+	};
+
+	// Release the previous generation before allocating a large replacement.
+	// The retired texture keeps any ImGui preview from referencing a destroyed
+	// resource during the current frame.
+	ready = false;
+	if (shader)
+	{
+		if (auto diffuse = shader->GetSRV("DiffuseMap"))
+			diffuse->SetResource(nullptr);
+	}
+	retiredBaseTexture = std::move(texture);
+	if (mapRenderer)
+		mapRenderer->Release();
+	if (spaceDivideTree)
+		spaceDivideTree->Release();
+	std::vector<PNCTVertex>().swap(vertices);
+	std::vector<UINT>().swap(indices);
+	std::vector<UINT>().swap(leafNodeIndexList);
+	std::vector<Vector3>().swap(faceNormalList);
+	std::vector<int>().swap(normalVectorLookTable);
+
 	rowNum = document.settings.height;
 	colNum = document.settings.width;
 	devideTreeDepth = static_cast<int>(document.settings.treeDepth);
 	cellDistance = document.settings.cellDistance;
 	heightScale = document.settings.importHeightScale;
-	baseTextureAssetId = document.baseTextureAssetId.empty()
-		? DefaultTerrainAssetId : document.baseTextureAssetId;
-	currentMapPath = requestedPath.empty() ? std::filesystem::path{} : path;
+	baseTextureAssetId = effectiveBaseTextureId;
+	currentMapPath = mapPath;
+	baseTexturePath = effectiveBaseTexturePath.wstring();
+	heightMapFilePath = newHeightMapPath.wstring();
+	splattingDataPath = newSplattingDataPath.wstring();
+	sceneFilePath = newSceneFilePath.wstring();
 
-	baseTexturePath = ResolveStoredPath(baseTextureAssetId, path).wstring();
-	if (!std::filesystem::is_regular_file(baseTexturePath) && baseTextureAssetId != DefaultTerrainAssetId)
-	{
-		const auto defaultPath = ResolveStoredPath(DefaultTerrainAssetId, path);
-		if (std::filesystem::is_regular_file(defaultPath))
-		{
-			baseTextureAssetId = DefaultTerrainAssetId;
-			baseTexturePath = defaultPath.wstring();
-		}
-	}
-	if (!std::filesystem::is_regular_file(baseTexturePath))
-	{
-		baseTextureAssetId = CheckerboardAssetId;
-		baseTexturePath = ResolveStoredPath(baseTextureAssetId, path).wstring();
-	}
-	heightMapFilePath.clear();
-	splattingDataPath.clear();
-	sceneFilePath.clear();
-	if (document.migratedFromV1)
-	{
-		heightMapFilePath = ResolveStoredPath(document.legacySources.heightMapPath, path).wstring();
-		splattingDataPath = ResolveStoredPath(document.legacySources.splatDescriptorPath, path).wstring();
-		sceneFilePath = ResolveStoredPath(document.legacySources.scenePath, path).wstring();
-	}
-
-	shader = ResourceManager::GetInstance().Load<Shader>(L"MapToolShader", L"Shader/MapToolShader/MapToolShader.fx");
+	shader = ResourceManager::GetInstance().Load<Shader>(
+		L"MapToolShader", L"Shader/MapToolShader/MapToolShader.fx");
 	texture = ResourceManager::GetInstance().Load<Texture>(
 		Utils::StringToWString(baseTextureAssetId), baseTexturePath, false);
 	if (!shader || !texture)
 	{
 		statusMessage = "Required terrain shader or base texture is unavailable";
 		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
 		return false;
 	}
-	shader->GetSRV("DiffuseMap")->SetResource(texture->GetShaderResourceView().Get());
+	if (auto diffuse = shader->GetSRV("DiffuseMap");
+		!diffuse || !texture->GetShaderResourceView() ||
+		FAILED(diffuse->SetResource(texture->GetShaderResourceView().Get())))
+	{
+		statusMessage = "Terrain shader does not expose a usable diffuse texture slot";
+		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
+		return false;
+	}
 
-	const std::vector<float>* embeddedHeights = document.migratedFromV1 ? nullptr : &document.worldHeights;
+	const std::vector<float>* embeddedHeights = document.migratedFromV1
+		? nullptr : &document.worldHeights;
 	if (!heightMap->Init(rowNum, colNum, heightScale, heightMapFilePath, embeddedHeights))
 	{
 		statusMessage = "Height data is invalid";
+		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
 		return false;
 	}
 	rowCellNum = rowNum - 1u;
@@ -558,12 +1214,24 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	faceCount = rowCellNum * colCellNum * 2u;
 
 	if (document.migratedFromV1)
-		splatting->Init(splattingDataPath, static_cast<int>(rowNum), static_cast<int>(colNum),
-			document.migratedFromV1);
+	{
+		if (!splatting->Init(splattingDataPath, static_cast<int>(rowNum), static_cast<int>(colNum),
+			document.migratedFromV1))
+		{
+			statusMessage = "Legacy splat data is invalid or unavailable";
+			ReportMapStatus(statusMessage);
+			if (restoreOnFailure && previousSnapshot && !restorePrevious())
+				ready = false;
+			return false;
+		}
+	}
 	else if (!splatting->Init(static_cast<int>(rowNum), static_cast<int>(colNum),
 		document.splatTextureAssetIds, document.splatRgba))
 	{
 		statusMessage = "Splat data is invalid";
+		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
 		return false;
 	}
 
@@ -572,41 +1240,498 @@ bool Terrain::LoadMapData(const std::wstring& requestedPath)
 	InitFaceNormal();
 	GenNormalLookupTable();
 	CalcPerVertexNormalsFastLookup();
-	splatting->SetVertexByTexture(vertices);
-	spaceDivideTree->Init(shared_from_this());
-	if (!document.migratedFromV1 && !spaceDivideTree->ImportObjects(document.objects))
-		ReportMapStatus("One or more object assets could not be restored");
+	if (!splatting->SetVertexByTexture(vertices))
+	{
+		statusMessage = "Splat data could not be applied to terrain vertices (vertices=" +
+			std::to_string(vertices.size()) + ", rgba=" +
+			std::to_string(splatting->GetRgba().size()) + ")";
+		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
+		return false;
+	}
+	if (!spaceDivideTree->Init(shared_from_this(), document.migratedFromV1 || allowLegacyModels))
+	{
+		statusMessage = "Terrain space partition could not be initialized";
+		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
+		return false;
+	}
+	if (!document.migratedFromV1)
+	{
+		const bool objectsImported = spaceDivideTree->ImportObjects(
+			document.objects, document.migratedFromV1 || allowLegacyModels);
+		if (!objectsImported)
+		{
+			statusMessage = "One or more object assets could not be restored";
+			ReportMapStatus(statusMessage);
+			if (restoreOnFailure && previousSnapshot && !restorePrevious())
+				ready = false;
+			return false;
+		}
+	}
 	CreateLeafNodeIndexList();
-	mapRenderer->Init(ComputeTerrainBounds());
+	if (!mapRenderer->Init(ComputeTerrainBounds()))
+	{
+		statusMessage = "Terrain renderer could not be initialized";
+		ReportMapStatus(statusMessage);
+		if (restoreOnFailure && previousSnapshot && !restorePrevious())
+			ready = false;
+		return false;
+	}
 	if (spaceDivideTree->evidenceDebugDraw)
 		spaceDivideTree->evidenceDebugDraw->Clear();
 	spaceDivideTree->SetMainShaderPass(0u);
 	evidencePickFound = false;
 	preparedEvidenceView = PortfolioEvidenceView::Count;
 	evidenceFrame = 0;
-	statusMessage = document.migratedFromV1
-		? "Loaded legacy v1 map (next save writes DXMP v" +
-		std::to_string(dx::MapDocument::CurrentVersion) + ")" :
-		(requestedPath.empty() ? "Created a new map" :
-		 "Loaded DXMP v" + std::to_string(dx::MapDocument::CurrentVersion) +
-		 ": " + path.string());
+	statusMessage = successMessage;
+	this->allowLegacyModelAssets = document.migratedFromV1 || allowLegacyModels;
 	ready = true;
+	return true;
+}
+
+Terrain::EvidenceCameraPreset Terrain::GetEvidenceCameraPreset(PortfolioEvidenceView view) const
+{
+	EvidenceCameraPreset camera;
+	switch (view)
+	{
+	case PortfolioEvidenceView::QuadTree:
+		camera.position = Vector3(0.0f, 560.0f, -864.0f);
+		camera.rotation = Vector3(34.0f, 0.0f, 0.0f);
+		camera.farRange = 1800.0f;
+		break;
+	case PortfolioEvidenceView::FrustumCulling:
+		camera.position = Vector3(-304.0f, 240.0f, -608.0f);
+		camera.rotation = Vector3(18.0f, 22.0f, 0.0f);
+		camera.farRange = 1500.0f;
+		break;
+	case PortfolioEvidenceView::HeightMap:
+		camera.position = Vector3(-8.0f, 90.0f, -120.0f);
+		camera.rotation = Vector3(34.0f, 8.0f, 0.0f);
+		camera.farRange = 1600.0f;
+		break;
+	case PortfolioEvidenceView::TextureSplatting:
+		camera.position = Vector3(-32.0f, 208.0f, -240.0f);
+		camera.rotation = Vector3(34.0f, 8.0f, 0.0f);
+		camera.farRange = 900.0f;
+		break;
+	case PortfolioEvidenceView::Lod:
+		camera.position = Vector3(0.0f, 160.0f, -896.0f);
+		camera.rotation = Vector3(10.0f, 0.0f, 0.0f);
+		camera.farRange = 1500.0f;
+		break;
+	case PortfolioEvidenceView::Animation:
+		camera.position = Vector3(0.0f, 70.0f, -150.0f);
+		camera.rotation = Vector3(20.0f, 0.0f, 0.0f);
+		camera.farRange = 1600.0f;
+		break;
+	case PortfolioEvidenceView::GpuInstancing:
+		camera.position = Vector3(0.0f, 150.0f, -280.0f);
+		camera.rotation = Vector3(28.0f, 0.0f, 0.0f);
+		camera.farRange = 1600.0f;
+		break;
+	case PortfolioEvidenceView::NormalMapping:
+		camera.position = Vector3(-2.0f, 22.0f, -42.0f);
+		camera.rotation = Vector3(14.0f, 0.0f, 0.0f);
+		camera.farRange = 1600.0f;
+		break;
+	case PortfolioEvidenceView::EnvironmentMapping:
+		camera.position = Vector3(28.0f, 17.0f, -44.0f);
+		camera.rotation = Vector3(7.0f, 0.0f, 0.0f);
+		camera.farRange = 1600.0f;
+		break;
+	case PortfolioEvidenceView::DepthMapShadow:
+		camera.position = Vector3(-70.0f, 80.0f, -150.0f);
+		camera.rotation = Vector3(24.0f, 18.0f, 0.0f);
+		camera.farRange = 1600.0f;
+		break;
+	default:
+		camera.position = Vector3(0.0f, 48.0f, -85.0f);
+		camera.rotation = Vector3(24.0f, 0.0f, 0.0f);
+		camera.farRange = 1000.0f;
+		break;
+	}
+	return camera;
+}
+
+void Terrain::SetEvidenceCamera(const EvidenceCameraPreset& camera)
+{
+	auto mainCamera = CameraManager::GetInstance().GetMainCamera();
+	if (!mainCamera || !mainCamera->GetTransform())
+		return;
+	mainCamera->GetTransform()->SetWorldPosition(camera.position);
+	mainCamera->GetTransform()->SetWorldRotation(camera.rotation);
+	mainCamera->SetFarRange(camera.farRange);
+}
+
+bool Terrain::BuildEvidencePreset(PortfolioEvidenceView view, EvidencePreset& preset) const
+{
+	if (view == PortfolioEvidenceView::SaveLoad || view == PortfolioEvidenceView::Count)
+		return false;
+
+	preset = EvidencePreset{};
+	preset.view = view;
+	const bool splattingView = view == PortfolioEvidenceView::TextureSplatting;
+	const UINT dimension = splattingView ? 513u : 1025u;
+	preset.document.settings.width = dimension;
+	preset.document.settings.height = dimension;
+	preset.document.settings.treeDepth = view == PortfolioEvidenceView::QuadTree ||
+		view == PortfolioEvidenceView::FrustumCulling ? 5u : 4u;
+	preset.document.settings.cellDistance = 1.0f;
+	preset.document.settings.importHeightScale = 1.0f;
+	preset.document.baseTextureAssetId = DefaultTerrainAssetId;
+	preset.document.splatTextureAssetIds = {
+		CheckerboardAssetId, CheckerboardAssetId, CheckerboardAssetId, CheckerboardAssetId};
+	preset.document.worldHeights = BuildEvidenceHeightField(dimension, view);
+	preset.document.splatRgba = splattingView
+		? BuildEvidenceSplatRgba(dimension)
+		: std::vector<std::uint8_t>(static_cast<size_t>(dimension) * dimension * 4u, 0u);
+	preset.editorMode = Mode_ObjPicking;
+	preset.brushSize = 10.0f;
+	preset.shaderPass = view == PortfolioEvidenceView::Lod ? 1u : 0u;
+
+	if (splattingView)
+	{
+		preset.document.splatTextureAssetIds = {
+			"TEX_Terrain_Grass", "TEX_Terrain_Dirt", "TEX_Terrain_Rock", "TEX_Terrain_Sand"};
+		preset.editorMode = Mode_Splatting;
+	}
+	else if (view == PortfolioEvidenceView::HeightMap)
+	{
+		preset.editorMode = Mode_Height;
+	}
+	else if (view == PortfolioEvidenceView::Animation)
+	{
+		AddEvidenceKnightGrid(preset.document.objects, 16, 8.0f, 0.04f,
+			{"idle", "run", "slash", "Knight"});
+	}
+	else if (view == PortfolioEvidenceView::GpuInstancing)
+	{
+		AddEvidenceKnightGrid(preset.document.objects, 32, 8.0f, 0.035f, {"idle"});
+	}
+	else if (view == PortfolioEvidenceView::NormalMapping)
+	{
+		preset.document.objects.push_back(MakeEvidenceKnight(-18.0f, 0.0f, -35.0f, 0.09f, "idle"));
+		preset.document.objects.push_back(MakeEvidenceKnight(0.0f, 0.0f, 0.0f, 0.09f, "idle"));
+		preset.document.objects.push_back(MakeEvidenceKnight(18.0f, 0.0f, 35.0f, 0.09f, "idle"));
+	}
+	else if (view == PortfolioEvidenceView::DepthMapShadow)
+	{
+		AddEvidenceKnightGrid(preset.document.objects, 16, 9.0f, 0.05f, {"idle"});
+	}
+
+	preset.camera = GetEvidenceCameraPreset(view);
+	return true;
+}
+
+void Terrain::CaptureEvidenceSession()
+{
+	if (evidenceSessionActive || !ready)
+		return;
+
+	evidenceSnapshot = EvidenceSessionSnapshot{};
+	CaptureSessionSnapshot(evidenceSnapshot);
+	evidenceSessionActive = true;
+}
+
+void Terrain::CaptureSessionSnapshot(EvidenceSessionSnapshot& snapshot) const
+{
+	snapshot = EvidenceSessionSnapshot{};
+	snapshot.document = BuildDocument();
+	snapshot.mapPath = currentMapPath;
+	snapshot.allowLegacyModelAssets = allowLegacyModelAssets;
+	snapshot.editorMode = mode;
+	snapshot.brushSize = brushSize;
+	if (const auto camera = CameraManager::GetInstance().GetMainCamera();
+		camera && camera->GetTransform())
+	{
+		snapshot.cameraPosition = camera->GetTransform()->GetWorldPosition();
+		snapshot.cameraRotation = camera->GetTransform()->GetWorldRotation();
+		snapshot.cameraFarRange = camera->GetFarRange();
+		snapshot.cameraValid = true;
+	}
+	if (mapRenderer)
+	{
+		snapshot.normalMappingEnabled = mapRenderer->IsNormalMappingEnabled();
+		snapshot.environmentMappingEnabled = mapRenderer->IsEnvironmentMappingEnabled();
+		snapshot.shadowEnabled = mapRenderer->IsShadowEnabled();
+	}
+	if (spaceDivideTree)
+		snapshot.shaderPass = spaceDivideTree->GetMainShaderPass();
+}
+
+bool Terrain::RestoreSessionSnapshot(const EvidenceSessionSnapshot& snapshot,
+	const std::string& successMessage)
+{
+	if (!ApplyMapDocument(snapshot.document, snapshot.mapPath, false, successMessage, false,
+		snapshot.allowLegacyModelAssets))
+		return false;
+	mode = snapshot.editorMode;
+	brushSize = snapshot.brushSize;
+	if (snapshot.cameraValid)
+		SetEvidenceCamera({snapshot.cameraPosition, snapshot.cameraRotation,
+			snapshot.cameraFarRange});
+	if (mapRenderer)
+	{
+		mapRenderer->SetNormalMappingEnabled(snapshot.normalMappingEnabled);
+		mapRenderer->SetEnvironmentMappingEnabled(snapshot.environmentMappingEnabled);
+		mapRenderer->SetShadowEnabled(snapshot.shadowEnabled);
+	}
+	if (spaceDivideTree)
+		spaceDivideTree->SetMainShaderPass(snapshot.shaderPass);
+	return true;
+}
+
+bool Terrain::RestoreEvidenceSession()
+{
+	if (!evidenceSessionActive)
+		return true;
+
+	const std::string restoreMessage = "Restored editor map";
+	bool restored = false;
+	try
+	{
+		restored = RestoreSessionSnapshot(evidenceSnapshot, restoreMessage);
+	}
+	catch (const std::exception& error)
+	{
+		statusMessage = "Original editor map restoration failed: " + std::string(error.what());
+		ReportMapStatus(statusMessage);
+	}
+	if (!restored)
+	{
+		if (statusMessage.empty())
+		{
+			statusMessage = "Original editor map could not be restored";
+			ReportMapStatus(statusMessage);
+		}
+		return false;
+	}
+
+	mode = evidenceSnapshot.editorMode;
+	brushSize = evidenceSnapshot.brushSize;
+	if (evidenceSnapshot.cameraValid)
+	{
+		SetEvidenceCamera({evidenceSnapshot.cameraPosition,
+			evidenceSnapshot.cameraRotation, evidenceSnapshot.cameraFarRange});
+	}
+	if (mapRenderer)
+	{
+		mapRenderer->SetNormalMappingEnabled(evidenceSnapshot.normalMappingEnabled);
+		mapRenderer->SetEnvironmentMappingEnabled(evidenceSnapshot.environmentMappingEnabled);
+		mapRenderer->SetShadowEnabled(evidenceSnapshot.shadowEnabled);
+	}
+	if (spaceDivideTree)
+		spaceDivideTree->SetMainShaderPass(evidenceSnapshot.shaderPass);
+	evidencePickFound = false;
+	preparedEvidenceView = PortfolioEvidenceView::Count;
+	evidenceFrame = 0;
+	evidenceSessionActive = false;
+	evidenceSnapshot = EvidenceSessionSnapshot{};
+	return true;
+}
+
+bool Terrain::EndEvidenceSession(bool selectSaveLoad)
+{
+	if (evidenceSessionActive && !RestoreEvidenceSession())
+	{
+		ready = false;
+		evidenceSessionActive = false;
+		evidenceSnapshot = EvidenceSessionSnapshot{};
+		return false;
+	}
+	if (selectSaveLoad)
+		evidenceView = PortfolioEvidenceView::SaveLoad;
+	preparedEvidenceView = PortfolioEvidenceView::Count;
+	evidenceFrame = 0;
+	return true;
+}
+
+bool Terrain::ApplyEvidencePreset(PortfolioEvidenceView view)
+{
+	if (view == PortfolioEvidenceView::SaveLoad)
+	{
+		return EndEvidenceSession(true);
+	}
+
+	if (!ready)
+	{
+		statusMessage = "Terrain is not ready for a Debug View preset";
+		ReportMapStatus(statusMessage);
+		evidenceView = PortfolioEvidenceView::SaveLoad;
+		ClearEvidenceDebug();
+		return false;
+	}
+	const bool hadPresetSession = evidenceSessionActive;
+	const PortfolioEvidenceView previousView = evidenceView;
+	if (!hadPresetSession)
+	{
+		try
+		{
+			CaptureEvidenceSession();
+		}
+		catch (const std::exception& error)
+		{
+			evidenceSnapshot = EvidenceSessionSnapshot{};
+			ClearEvidenceDebug();
+			statusMessage = "Debug session snapshot failed: " + std::string(error.what());
+			ReportMapStatus(statusMessage);
+			evidenceView = PortfolioEvidenceView::SaveLoad;
+			return false;
+		}
+		if (!evidenceSessionActive)
+		{
+			ClearEvidenceDebug();
+			statusMessage = "Debug session snapshot could not be captured";
+			ReportMapStatus(statusMessage);
+			evidenceView = PortfolioEvidenceView::SaveLoad;
+			return false;
+		}
+	}
+	std::optional<EvidenceSessionSnapshot> previousPresetSnapshot;
+	if (hadPresetSession)
+	{
+		try
+		{
+			previousPresetSnapshot.emplace();
+			CaptureSessionSnapshot(*previousPresetSnapshot);
+		}
+		catch (const std::exception& error)
+		{
+			statusMessage = "Current debug preset snapshot failed: " + std::string(error.what());
+			ReportMapStatus(statusMessage);
+			return false;
+		}
+	}
+	const auto applyStart = std::chrono::steady_clock::now();
+	EvidencePreset preset;
+	bool presetBuilt = false;
+	try
+	{
+		presetBuilt = BuildEvidencePreset(view, preset);
+	}
+	catch (const std::exception& error)
+	{
+		statusMessage = "Debug preset generation failed: " + std::string(error.what());
+		ReportMapStatus(statusMessage);
+	}
+	if (!presetBuilt)
+	{
+		// Preset generation happens before the map is torn down, so a failed
+		// allocation leaves the active map untouched.
+		if (hadPresetSession)
+		{
+			evidenceView = previousView;
+			return false;
+		}
+		evidenceView = PortfolioEvidenceView::SaveLoad;
+		evidenceSessionActive = false;
+		evidenceSnapshot = EvidenceSessionSnapshot{};
+		ClearEvidenceDebug();
+		return false;
+	}
+
+	bool applied = false;
+	try
+	{
+		// The surrounding evidence-session code already owns the original and
+		// previous-preset snapshots.  Avoid taking a second full MapDocument copy
+		// here while the 1025x1025 preset is being rebuilt.
+		applied = ApplyMapDocument(preset.document, {}, true,
+			"Debug preset: " + PortfolioEvidenceTitle(view), false);
+	}
+	catch (const std::exception& error)
+	{
+		statusMessage = "Debug preset failed: " + std::string(error.what());
+		ReportMapStatus(statusMessage);
+	}
+	if (!applied)
+	{
+		const std::string failureMessage = statusMessage;
+		// Validation failures happen before ApplyMapDocument tears down the
+		// current map.  Keep that map in place and only rebuild it after a
+		// failure that actually started a replacement generation.
+		bool restored = ready;
+		if (!restored && hadPresetSession && previousPresetSnapshot)
+		{
+			try
+			{
+				restored = RestoreSessionSnapshot(*previousPresetSnapshot,
+					"Restored previous debug preset");
+			}
+			catch (const std::exception& error)
+			{
+				ReportMapStatus("Previous debug preset restoration failed: " + std::string(error.what()));
+			}
+		}
+		if (!restored && evidenceSessionActive)
+		{
+			// If rebuilding the previous preset was not possible, restore the
+			// original editor snapshot before ending the session.
+			restored = RestoreEvidenceSession();
+		}
+		if (restored && hadPresetSession)
+		{
+			evidenceView = previousView;
+			evidenceSessionActive = true;
+			statusMessage = "Debug preset failed; previous preset restored: " + failureMessage;
+			ReportMapStatus(statusMessage);
+			preparedEvidenceView = PortfolioEvidenceView::Count;
+			return false;
+		}
+		if (restored)
+			statusMessage = "Debug preset failed; original editor map restored: " + failureMessage;
+		else
+			statusMessage = "Debug preset failed and original editor map could not be restored: " + failureMessage;
+		ReportMapStatus(statusMessage);
+		evidenceView = PortfolioEvidenceView::SaveLoad;
+		evidenceSessionActive = false;
+		evidenceSnapshot = EvidenceSessionSnapshot{};
+		ClearEvidenceDebug();
+		return false;
+	}
+
+	mode = preset.editorMode;
+	brushSize = preset.brushSize;
+	SetEvidenceCamera(preset.camera);
+	if (mapRenderer)
+	{
+		mapRenderer->SetNormalMappingEnabled(true);
+		mapRenderer->SetEnvironmentMappingEnabled(true);
+		mapRenderer->SetShadowEnabled(true);
+	}
+	if (spaceDivideTree)
+	{
+		spaceDivideTree->SetMainShaderPass(preset.shaderPass);
+		if (spaceDivideTree->evidenceDebugDraw)
+			spaceDivideTree->evidenceDebugDraw->Clear();
+	}
+	evidenceView = view;
+	evidencePickFound = false;
+	preparedEvidenceView = PortfolioEvidenceView::Count;
+	evidenceFrame = 0;
+	evidenceApplyMilliseconds = static_cast<float>(
+		std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - applyStart).count());
+	statusMessage += " [" + std::to_string(rowNum) + "x" + std::to_string(colNum) +
+		", depth " + std::to_string(devideTreeDepth) + "]";
 	return true;
 }
 
 void Terrain::SetEvidenceView(PortfolioEvidenceView view)
 {
-	evidenceView = view;
-	preparedEvidenceView = PortfolioEvidenceView::Count;
-	evidenceFrame = 0;
-	if (spaceDivideTree && spaceDivideTree->evidenceDebugDraw)
-		spaceDivideTree->evidenceDebugDraw->Clear();
-	if (spaceDivideTree)
-		spaceDivideTree->SetMainShaderPass(view == PortfolioEvidenceView::Lod ? 1u : 0u);
-	if (view == PortfolioEvidenceView::HeightMap)
-		mode = Mode_Height;
-	else if (view == PortfolioEvidenceView::TextureSplatting)
-		mode = Mode_Splatting;
+	if (view == PortfolioEvidenceView::SaveLoad)
+	{
+		if (!EndEvidenceSession(true))
+			return;
+		if (spaceDivideTree && spaceDivideTree->evidenceDebugDraw)
+			spaceDivideTree->evidenceDebugDraw->Clear();
+		UpdateEvidenceDebug(true);
+		return;
+	}
+	if (!ApplyEvidencePreset(view))
+		return;
 	UpdateEvidenceDebug(true);
 }
 
@@ -719,38 +1844,12 @@ void Terrain::DrawNodeMiniMap(PortfolioEvidenceView view)
 
 void Terrain::ApplyEvidenceCameraPreset()
 {
-	auto camera = CameraManager::GetInstance().GetMainCamera();
-	if (!camera || !camera->GetTransform()) return;
-	Vector3 position(0.0f, 48.0f, -85.0f);
-	Vector3 rotation(24.0f, 0.0f, 0.0f);
-	float farRange = 1000.0f;
-	switch (evidenceView)
-	{
-	case PortfolioEvidenceView::QuadTree:
-		position = Vector3(0.0f, 70.0f, -108.0f); rotation = Vector3(30.0f, 0.0f, 0.0f); break;
-	case PortfolioEvidenceView::FrustumCulling:
-		position = Vector3(-38.0f, 30.0f, -76.0f); rotation = Vector3(18.0f, 22.0f, 0.0f);
-		farRange = 190.0f; break;
-	case PortfolioEvidenceView::HeightMap:
-	case PortfolioEvidenceView::TextureSplatting:
-		position = Vector3(-8.0f, 52.0f, -60.0f); rotation = Vector3(34.0f, 8.0f, 0.0f); break;
-	case PortfolioEvidenceView::Lod:
-		position = Vector3(0.0f, 20.0f, -112.0f); rotation = Vector3(10.0f, 0.0f, 0.0f);
-		farRange = 185.0f; break;
-	case PortfolioEvidenceView::Animation:
-	case PortfolioEvidenceView::GpuInstancing:
-		position = Vector3(0.0f, 27.0f, -52.0f); rotation = Vector3(18.0f, 0.0f, 0.0f); break;
-	case PortfolioEvidenceView::NormalMapping:
-		position = Vector3(-2.0f, 20.0f, -38.0f); rotation = Vector3(14.0f, 0.0f, 0.0f); break;
-	case PortfolioEvidenceView::EnvironmentMapping:
-		position = Vector3(28.0f, 17.0f, -44.0f); rotation = Vector3(7.0f, 0.0f, 0.0f); break;
-	case PortfolioEvidenceView::DepthMapShadow:
-		position = Vector3(-18.0f, 32.0f, -58.0f); rotation = Vector3(24.0f, 18.0f, 0.0f); break;
-	default: break;
-	}
-	camera->GetTransform()->SetWorldPosition(position);
-	camera->GetTransform()->SetWorldRotation(rotation);
-	camera->SetFarRange(farRange);
+	// Save / Load always represents the restored editor state.  Its camera is
+	// restored from the session snapshot rather than replaced by a diagnostic
+	// camera preset.
+	if (evidenceView == PortfolioEvidenceView::SaveLoad)
+		return;
+	SetEvidenceCamera(GetEvidenceCameraPreset(evidenceView));
 	preparedEvidenceView = PortfolioEvidenceView::Count;
 }
 
@@ -760,32 +1859,57 @@ void Terrain::DrawEvidenceInspector()
 		"QuadTree", "Frustum Culling", "HeightMap", "Texture Splatting", "LOD",
 		"Animation", "GPU Instancing", "Normal Mapping", "Environment Mapping",
 		"Depth-map Shadow", "Save / Load"};
+	if (!evidenceSessionActive && evidenceView != PortfolioEvidenceView::SaveLoad)
+		ApplyEvidencePreset(evidenceView);
 	ImGui::SetNextWindowPos(ImVec2(16.0f, 40.0f), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowSize(ImVec2(505.0f, 410.0f), ImGuiCond_FirstUseEver);
 	ImGui::SetNextWindowBgAlpha(0.94f);
 	if (!ImGui::Begin("Debug View", &showEvidenceInspector))
 	{
 		ImGui::End();
-		ClearEvidenceDebug();
+		if (!showEvidenceInspector)
+			EndEvidenceSession(false);
+		else
+			ClearEvidenceDebug();
 		return;
 	}
 	ImGui::TextUnformatted("LIVE / manually operated editor session");
-	ImGui::TextUnformatted("FBX runtime assets + fallback material support");
+	ImGui::TextUnformatted("FBX runtime assets; declared textures are validated");
+	ImGui::Text("State: %s", evidenceSessionActive ? "Debug preset" : "Editor map");
 	ImGui::Separator();
 	int selected = static_cast<int>(evidenceView);
 	ImGui::SetNextItemWidth(245.0f);
 	if (ImGui::Combo("Feature", &selected, labels, IM_ARRAYSIZE(labels)))
 		SetEvidenceView(static_cast<PortfolioEvidenceView>(selected));
 	ImGui::SameLine();
+	const bool canSetEvidenceCamera = evidenceView != PortfolioEvidenceView::SaveLoad;
+	if (!canSetEvidenceCamera) ImGui::BeginDisabled();
 	if (ImGui::Button("Camera preset")) ApplyEvidenceCameraPreset();
+	if (!canSetEvidenceCamera) ImGui::EndDisabled();
+	if (ImGui::Button("Reapply setup")) ApplyEvidencePreset(evidenceView);
+	ImGui::SameLine();
+	const bool canRestoreEvidence = evidenceSessionActive;
+	if (!canRestoreEvidence) ImGui::BeginDisabled();
+	if (ImGui::Button("Restore editor map")) EndEvidenceSession(true);
+	if (!canRestoreEvidence) ImGui::EndDisabled();
 	ImGui::Separator();
 	ImGui::TextColored(ImVec4(0.20f, 0.92f, 1.00f, 1.0f), "%s",
 		PortfolioEvidenceTitle(evidenceView).c_str());
+	if (evidenceSessionActive)
+	{
+		ImGui::Text("Preset map: %ux%u / depth %d / apply %.1f ms",
+			colNum, rowNum, devideTreeDepth, evidenceApplyMilliseconds);
+		ImGui::Text("Vertices: %u / leaves: %zu / objects: %zu",
+			vertexCount, spaceDivideTree ? spaceDivideTree->leafNodeMap.size() : 0u,
+			spaceDivideTree ? spaceDivideTree->ExportObjects().size() : 0u);
+	}
 	DrawEvidenceDetails(evidenceView);
 	ImGui::Separator();
 	ImGui::Text("Frame %u / source: %s", evidenceFrame,
 		currentMapPath.empty() ? "unsaved map" : currentMapPath.filename().string().c_str());
 	ImGui::End();
+	if (!showEvidenceInspector)
+		EndEvidenceSession(false);
 }
 
 void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
@@ -948,7 +2072,7 @@ void Terrain::DrawEvidenceDetails(PortfolioEvidenceView view)
 		else
 			ImGui::TextUnformatted("No material is currently loaded");
 		if (!normalMapBound)
-			ImGui::TextUnformatted("Current FBX material has no normal map; fallback material is active");
+			ImGui::TextUnformatted("No normal texture declared; optional normal mapping is disabled");
 		ImGui::TextUnformatted("Imported tangents -> TBN -> normal reconstruction when a map is bound");
 	}
 	else if (view == PortfolioEvidenceView::EnvironmentMapping)

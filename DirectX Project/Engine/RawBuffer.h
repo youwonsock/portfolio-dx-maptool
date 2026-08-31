@@ -1,8 +1,9 @@
 #pragma once
+
 class RawBuffer
 {
 private:
-	void* inputData;
+	void* inputData = nullptr;
 	UINT inputByte = 0;
 	UINT outputByte = 0;
 
@@ -12,24 +13,23 @@ private:
 	ComPtr<ID3D11UnorderedAccessView> outputUAV;
 	ComPtr<ID3D11Buffer> result;
 
-public:
-
-private:
-	void CreateInput();
-	void CreateSRV();
-	void CreateOutput();
-	void CreateUAV();
-	void CreateResult();
+	bool InitInput();
+	bool InitSRV();
+	bool InitOutput();
+	bool InitUAV();
+	bool InitResult();
 
 public:
-	void CreateBuffer();
-	void CopyToInput(void* data);
-	void CopuFromOutput(void* data);
-
-	ComPtr<ID3D11ShaderResourceView> GetInputSRV() { return inputSRV; }
-	ComPtr<ID3D11UnorderedAccessView> GetOutputUAV() { return outputUAV; }
-	
-	RawBuffer(void* inputData, UINT inputByte, UINT outputByte);
+	RawBuffer() = default;
+	RawBuffer(void* inputData, UINT inputByte, UINT outputByte)
+		: inputData(inputData), inputByte(inputByte), outputByte(outputByte) {}
 	~RawBuffer();
-};
 
+	bool Init(void* inputData, UINT inputByte, UINT outputByte);
+	void Release();
+	bool CopyToInput(void* data);
+	bool CopuFromOutput(void* data);
+
+	ComPtr<ID3D11ShaderResourceView> GetInputSRV() const { return inputSRV; }
+	ComPtr<ID3D11UnorderedAccessView> GetOutputUAV() const { return outputUAV; }
+};

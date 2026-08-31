@@ -36,7 +36,7 @@ public:
 	const std::shared_ptr<Texture>& GetSpecularMap() const;
 	MaterialDesc& GetMaterialDesc();
 
-	void Update();
+	bool Update();
 	
 	std::shared_ptr<Material> Clone() const;
 };

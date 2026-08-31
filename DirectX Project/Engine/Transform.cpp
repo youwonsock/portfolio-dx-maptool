@@ -10,8 +10,9 @@ Transform::~Transform()
 {
 }
 
-void Transform::Init()
+bool Transform::Init()
 {
+	return true;
 }
 
 void Transform::Update()

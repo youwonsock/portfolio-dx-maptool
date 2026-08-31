@@ -42,19 +42,20 @@ public:
 	ComPtr<ID3DX11EffectRasterizerVariable> GetRasterizer(std::string name);
 	ComPtr<ID3DX11EffectSamplerVariable> GetSampler(std::string name);
 
-	void PushGlobalData(const Matrix& view, const Matrix& projection);
-	void PushTransformData(const TransformDesc& desc);
-	void PushLightData(const LightDesc& desc);
-	void PushMaterialData(const MaterialDesc& desc);
-	void PushBoneData(const BoneDesc& desc);
-	void PushKeyframeData(const KeyframeDesc& desc);
-	void PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc);
-	void PushShadowData(const ShadowDesc& desc);
+	bool PushGlobalData(const Matrix& view, const Matrix& projection);
+	bool PushTransformData(const TransformDesc& desc);
+	bool PushLightData(const LightDesc& desc);
+	bool PushMaterialData(const MaterialDesc& desc);
+	bool PushBoneData(const BoneDesc& desc);
+	bool PushKeyframeData(const KeyframeDesc& desc);
+	bool PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc);
+	bool PushShadowData(const ShadowDesc& desc);
 
 	// resource base override
 	virtual bool Load(const std::wstring& path) override;
 private:
-	void CreateEffect();
+	bool InitEffect();
+	void Release();
 	ComPtr<ID3D11InputLayout> CreateInputLayout(ComPtr<ID3DBlob> fxBlob, D3DX11_EFFECT_SHADER_DESC* effectVsDesc, std::vector<D3D11_SIGNATURE_PARAMETER_DESC>& params);
 
 private:

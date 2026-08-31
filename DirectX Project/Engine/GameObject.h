@@ -20,7 +20,7 @@ public:
 	std::wstring objectName = L"";
 
 public:
-	virtual void Init();
+	virtual bool Init();
 	virtual void BeginPlay();
 	virtual void FixedUpdate();
 	virtual void Update();
@@ -37,7 +37,7 @@ public:
 	std::shared_ptr<ModelRenderer> GetModelRenderer();
 	std::shared_ptr<Light> GetLight();
 
-	void AddComponent(std::shared_ptr<Component> component);
+	bool AddComponent(std::shared_ptr<Component> component);
 
 	GameObject();
 	virtual ~GameObject();

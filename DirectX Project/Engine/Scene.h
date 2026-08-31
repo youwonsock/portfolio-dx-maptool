@@ -11,7 +11,7 @@ private:
 	 std::unordered_set<std::shared_ptr<GameObject>> lights;
 
 public:
-	virtual void Init();
+	virtual bool Init();
 	virtual void BeginPlay();
 
 	virtual void FixedUpdate();
@@ -24,7 +24,7 @@ public:
 
 	virtual void Release();
 
-	virtual void Add(std::shared_ptr<GameObject> gameObject);
+	virtual bool Add(std::shared_ptr<GameObject> gameObject);
 	virtual void Remove(std::shared_ptr<GameObject> gameObject);
 	virtual void ClearScene();
 

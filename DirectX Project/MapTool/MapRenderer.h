@@ -36,11 +36,12 @@ private:
 
 public:
 	void Update();
-	void Init(const Cube& terrainBounds);
+	bool Init(const Cube& terrainBounds);
+	void Release();
 	void Render();
 
-	void BeginShadow(const Cube& terrainBounds);
-	void EndShadow();
+	bool BeginShadow(const Cube& terrainBounds);
+	bool EndShadow();
 	Camera* GetShadowCamera();
 	UINT GetShadowResolution() const;
 	ID3D11ShaderResourceView* GetShadowMapSrv() const;

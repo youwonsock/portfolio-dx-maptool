@@ -16,6 +16,7 @@ private:
 public:
 	Texture();
 	virtual ~Texture();
+	void Release();
 
 	virtual bool Load(const std::wstring& path) override;
 	
@@ -26,7 +27,7 @@ public:
 
 	void SetShaderResourceView(ComPtr<ID3D11ShaderResourceView> srv) { shaderResourceView = srv; }
 
-	void CreateTexture(int width, int height);
+	bool Init2D(int width, int height);
 	bool UpdateTexture(const std::vector<BYTE>& colors);
 	void SaveTexture(const std::wstring& path);
 
@@ -34,6 +35,6 @@ public:
 
 	// cubemap 
 	bool LoadCubemapTexture(const std::wstring& path);
-	void CreateCubemapTexture(UINT width, UINT height);
+	bool InitCubemap(UINT width, UINT height);
 };
 

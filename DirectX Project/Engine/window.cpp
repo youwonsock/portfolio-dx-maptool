@@ -113,9 +113,9 @@ void Window::SetResizeCallback(ResizeCallback callback)
 	resizeCallback = std::move(callback);
 }
 
-void Window::SetRegisterClassWindow(HINSTANCE hInstance)
+bool Window::SetRegisterClassWindow(HINSTANCE hInstance)
 {
-	this->hInstance = hInstance;				
+	this->hInstance = hInstance;
 
 	WNDCLASSEX wcex;							
 	ZeroMemory(&wcex, sizeof(wcex));			
@@ -126,17 +126,39 @@ void Window::SetRegisterClassWindow(HINSTANCE hInstance)
 	wcex.lpfnWndProc = WndProc;					
 	wcex.hInstance = hInstance;					
 	wcex.lpszClassName = windowClassName.c_str();
-	wcex.hbrBackground = (HBRUSH)CreateSolidBrush(RGB(0, 0, 0));	
+	backgroundBrush = CreateSolidBrush(RGB(0, 0, 0));
+	if (!backgroundBrush)
+		return false;
+	wcex.hbrBackground = backgroundBrush;
 	wcex.hCursor = LoadCursor(nullptr, IDC_CROSS);					
 
 	WORD ret = RegisterClassEx(&wcex);								
 
 	if (!ret)
-		assert(false); 
+	{
+		if (GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+		{
+			DeleteObject(backgroundBrush);
+			backgroundBrush = nullptr;
+			return false;
+		}
+		DeleteObject(backgroundBrush);
+		backgroundBrush = nullptr;
+		classRegistered = false;
+	}
+	else
+	{
+		classRegistered = true;
+	}
+	return true;
 }
 
-void Window::SetWindow(const WCHAR* title, DWORD width, DWORD height)
+bool Window::SetWindow(const WCHAR* title, DWORD width, DWORD height)
 {
+	if (!title || width == 0 || height == 0 ||
+		width > static_cast<DWORD>((std::numeric_limits<LONG>::max)()) ||
+		height > static_cast<DWORD>((std::numeric_limits<LONG>::max)()))
+		return false;
 	dwWindowHeight = Global::g_windowHeight = height;
 	dwWindowWidth = Global::g_windowWidth = width;
 
@@ -157,20 +179,71 @@ void Window::SetWindow(const WCHAR* title, DWORD width, DWORD height)
 		, nullptr, nullptr, hInstance, nullptr);
 
 	if (!hWnd)
-		assert(false); // failed to create window
+		return false;
 
 	ShowWindow(hWnd, SW_SHOWNORMAL);
 	Global::g_hWnd = hWnd;
+	return true;
 }
 
-void Window::CreateClientWindow(HINSTANCE hInstance, const WCHAR* title, DWORD width, DWORD height)
+bool Window::Init(HINSTANCE hInstance, const WCHAR* title, DWORD width, DWORD height)
 {
-	SetRegisterClassWindow(hInstance);	// set window class
-	SetWindow(title, width, height);	// set window
+	Release();
+	if (!hInstance || !title || width == 0 || height == 0)
+		return false;
+	if (!SetRegisterClassWindow(hInstance) || !SetWindow(title, width, height))
+	{
+		Release();
+		return false;
+	}
 	Global::g_hInstance = hInstance;
+	return true;
+}
+
+void Window::Release()
+{
+	const HWND oldWindow = hWnd;
+	if (hWnd)
+	{
+		DestroyWindow(hWnd);
+		hWnd = nullptr;
+	}
+	if (classRegistered)
+	{
+		UnregisterClass(windowClassName.c_str(), hInstance);
+		classRegistered = false;
+	}
+	if (backgroundBrush)
+	{
+		DeleteObject(backgroundBrush);
+		backgroundBrush = nullptr;
+	}
+	if (Global::g_hWnd == oldWindow)
+		Global::g_hWnd = nullptr;
+	if (Global::g_hInstance == hInstance)
+		Global::g_hInstance = nullptr;
+	if (oldWindow || dwWindowWidth != 0 || dwWindowHeight != 0)
+	{
+		Global::g_windowWidth = 0;
+		Global::g_windowHeight = 0;
+	}
+	dwWindowWidth = 0;
+	dwWindowHeight = 0;
+	minimized = false;
+	// Do not retain an Engine-bound callback after the native window and
+	// graphics device have been released.  This also makes a subsequent Init
+	// start with a clean lifetime boundary.
+	resizeCallback = {};
 }
 
 Window::Window()
 {
 	pWindow = this;
+}
+
+Window::~Window()
+{
+	Release();
+	if (pWindow == this)
+		pWindow = nullptr;
 }

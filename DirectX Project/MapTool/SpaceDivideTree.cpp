@@ -15,47 +15,103 @@ SpaceDivideTree::SpaceDivideTree()
 
 SpaceDivideTree::~SpaceDivideTree()
 {
+	Release();
 }
 
 // -------------------------------------------------------------------------------
 // ------------------------------component functions -----------------------------
 // -------------------------------------------------------------------------------
 
-void SpaceDivideTree::Init(std::shared_ptr<Terrain> owner)
+void SpaceDivideTree::Release()
 {
-    if (root != nullptr)
+    if (root)
     {
         root->Release();
         root.reset();
-		
-        leafNodeMap.clear();
-		drawNodeIndexList.clear();
     }
+
+    leafNodeMap.clear();
+    drawNodeIndexList.clear();
+
+    if (staticLOD)
+    {
+        staticLOD->Release();
+        staticLOD->cellNum = 0;
+        staticLOD->patchLodCount = 0;
+    }
+
+    debugDraw.reset();
+    evidenceDebugDraw.reset();
+
+    // ObjectManager owns the Scene entries as well as its bookkeeping list.
+    if (objectManager)
+		objectManager->Release();
+
+    terrain.reset();
+    mainShaderPass = 0;
+	buildFailed = false;
+}
+
+bool SpaceDivideTree::Init(std::shared_ptr<Terrain> owner, bool allowLegacyModels)
+{
+	Release();
+	if (!owner)
+		return false;
 
 	debugDraw = std::make_shared<DebugDrawer>();
 	evidenceDebugDraw = std::make_shared<DebugDrawer>();
+	if (!debugDraw->Init() || !evidenceDebugDraw->Init())
+	{
+		Release();
+		return false;
+	}
 
     terrain = owner;
-    maxDepth = terrain.lock()->devideTreeDepth;
+    maxDepth = owner->devideTreeDepth;
 
 	root = CreateNode(nullptr, 0, owner->rowCellNum
         , owner->rowNum * owner->colCellNum
         , owner->rowNum * owner->colNum - 1);
-	BuildTree(root);
+	if (!root)
+	{
+		Release();
+		return false;
+	}
+	buildFailed = false;
+	if (!BuildTree(root) || buildFailed || leafNodeMap.empty())
+	{
+		Release();
+		return false;
+	}
 
     // set neighbor node
-    SetNeighborNode();
+    if (!SetNeighborNode())
+	{
+		Release();
+		return false;
+	}
 
     // lod
-    staticLOD->SetLod(owner->rowNum, maxDepth);
+	if (!staticLOD || !staticLOD->Init(owner->rowNum, maxDepth))
+	{
+		Release();
+		return false;
+	}
 
 
     // object manager
-	objectManager->Init(owner->sceneFilePath);
+	if (!objectManager || !objectManager->Init(owner->sceneFilePath, allowLegacyModels))
+	{
+		Release();
+		return false;
+	}
+	return true;
 }
 
 void SpaceDivideTree::Update()
 {
+	if (!CameraManager::GetInstance().GetMainCamera())
+		return;
 	if (debugDraw)
 		debugDraw->Update();
 
@@ -126,15 +182,20 @@ void SpaceDivideTree::Render(const RenderContext& context)
 		const auto found = leafNodeMap.find(index);
 		if (found != leafNodeMap.end()) drawNodes.push_back(found->second);
 	}
+	if (!staticLOD)
+		return;
 	staticLOD->Prepare(drawNodes);
 
 	for (const auto index : *visibleIndices)
 	{
-        auto& node = leafNodeMap[index];
-
-        node->indexBuffer = staticLOD->GetLodIndexBuffer(node);
-
-		leafNodeMap[index]->Render(context.pass == RenderPass::Shadow ? 2u : mainShaderPass);
+		auto found = leafNodeMap.find(index);
+		if (found == leafNodeMap.end() || !found->second)
+			continue;
+		auto& node = found->second;
+		node->indexBuffer = staticLOD ? staticLOD->GetLodIndexBuffer(node) : nullptr;
+		if (!node->indexBuffer)
+			continue;
+		node->Render(context.pass == RenderPass::Shadow ? 2u : mainShaderPass);
 	}
 
 	if (context.pass == RenderPass::Main)
@@ -174,11 +235,16 @@ void SpaceDivideTree::UpdateVertex(std::vector<SHORT> updateNodeIdxList)
 {
     for (auto& idx : updateNodeIdxList)
     {
-        auto& node = leafNodeMap[idx];
+		auto found = leafNodeMap.find(static_cast<int>(idx));
+		if (found == leafNodeMap.end() || !found->second)
+			return;
+		auto& node = found->second;
 
-        UpdateVertexList(node);
+		if (!UpdateVertexList(node))
+			return;
         node->SetBoundingBox();
-        node->UpdateVertexBuffer();
+        if (!node->UpdateVertexBuffer())
+            return;
     }
 }
 
@@ -192,25 +258,30 @@ std::vector<dx::MapObjectRecord> SpaceDivideTree::ExportObjects() const
 	return objectManager ? objectManager->ExportRecords() : std::vector<dx::MapObjectRecord>{};
 }
 
-bool SpaceDivideTree::ImportObjects(const std::vector<dx::MapObjectRecord>& records)
+bool SpaceDivideTree::ImportObjects(const std::vector<dx::MapObjectRecord>& records,
+	bool allowLegacy)
 {
-	return objectManager && objectManager->ImportRecords(records);
+	return objectManager && objectManager->ImportRecords(records, allowLegacy);
 }
 
 void SpaceDivideTree::FindDrawNode()
 {
     drawNodeIndexList.clear();
 
-    bool isDraw = false;
-    auto& frustum = CameraManager::GetInstance().GetMainCamera()->GetFrustum();
+    const auto mainCamera = CameraManager::GetInstance().GetMainCamera();
+	if (!mainCamera)
+		return;
+	const auto& frustum = mainCamera->GetFrustum();
 
-    for (int i = 0; i < leafNodeMap.size(); ++i)
+	for (const auto& [index, node] : leafNodeMap)
     {
-        isDraw = true;
+		if (!node)
+			continue;
+		bool isDraw = true;
 
         for (int j = 0; j < 6; ++j)
         {
-            if (!Collision::CubeToPlane(leafNodeMap[i]->boundingBox, frustum.planes[j]))
+            if (!Collision::CubeToPlane(node->boundingBox, frustum.planes[j]))
             {
                 isDraw = false;
                 break;
@@ -218,7 +289,7 @@ void SpaceDivideTree::FindDrawNode()
         }
 
         if(isDraw)
-			drawNodeIndexList.push_back(leafNodeMap[i]->nodeIndex);
+			drawNodeIndexList.push_back(static_cast<int>(node->nodeIndex));
 	}
 }
 
@@ -227,13 +298,17 @@ void SpaceDivideTree::FindDrawNode()
 // ------------------------------build tree functions ----------------------------
 // -------------------------------------------------------------------------------
 
-void SpaceDivideTree::BuildTree(std::shared_ptr<SectionNode> pNode)
+bool SpaceDivideTree::BuildTree(std::shared_ptr<SectionNode> pNode)
 {
+    if (!pNode || buildFailed)
+		return false;
     if (SubDivide(pNode))
     {
         for (int iNode = 0; iNode < 4; ++iNode)
-            BuildTree(pNode->childNodeList[iNode]);
+            if (iNode >= pNode->childNodeList.size() || !BuildTree(pNode->childNodeList[iNode]))
+				return false;
     }
+	return !buildFailed;
 }
 
 bool SpaceDivideTree::SubDivide(std::shared_ptr<SectionNode> pNode)
@@ -248,9 +323,17 @@ bool SpaceDivideTree::SubDivide(std::shared_ptr<SectionNode> pNode)
     {
         pNode->isLeafNode = true;
         
-        UpdateVertexList(pNode);
+        if (!UpdateVertexList(pNode))
+		{
+			buildFailed = true;
+			return false;
+		}
 
-        pNode->SetVertexBuffer();
+        if (!pNode->InitVertexBuffer())
+		{
+			buildFailed = true;
+            return false;
+		}
         pNode->SetBoundingBox();
 
         leafNodeMap.insert(std::make_pair(pNode->nodeIndex, pNode));
@@ -292,20 +375,25 @@ bool SpaceDivideTree::SubDivide(std::shared_ptr<SectionNode> pNode)
     pNode->childNodeList.push_back(CreateNode(pNode, dwSplitCenter,
         dwEdgeCenter[1],
         dwEdgeCenter[2],
-		conerIndexList[3]));
+	    conerIndexList[3]));
+	if (std::any_of(pNode->childNodeList.begin(), pNode->childNodeList.end(),
+		[](const auto& child) { return child == nullptr; }))
+	{
+		buildFailed = true;
+		return false;
+	}
 
     return true;
 }
 
-void SpaceDivideTree::SetNeighborNode()
+bool SpaceDivideTree::SetNeighborNode()
 {
     //최하단 LowQuality 패치의 기준
-    for (int iNode = 0; iNode < leafNodeMap.size(); iNode++)
+    for (auto& [nodeIndex, pNode] : leafNodeMap)
     {
-        auto iter = leafNodeMap.find(iNode);
-        assert(iter != leafNodeMap.end());
+		if (!pNode)
+			return false;
 
-        auto& pNode = iter->second;
         DWORD dwNumPatchCount = (DWORD)pow(2.0f, (float)pNode->depth);
         DWORD dwNeighborCol = 0;
         DWORD dwNeighborRow = 0;
@@ -318,7 +406,7 @@ void SpaceDivideTree::SetNeighborNode()
             dwNeighborRow = (pNode->element.y - 1) * dwNumPatchCount;
             auto iter = leafNodeMap.find(dwNeighborRow + dwNeighborCol);
 
-            assert(iter != leafNodeMap.end());
+			if (iter == leafNodeMap.end() || !iter->second) return false;
 
             pNode->neighborNodeList[3] = iter->second;
         }
@@ -327,7 +415,7 @@ void SpaceDivideTree::SetNeighborNode()
             dwNeighborCol = pNode->element.x;
             dwNeighborRow = (pNode->element.y + 1) * dwNumPatchCount;
             auto iter = leafNodeMap.find(dwNeighborRow + dwNeighborCol);
-            _ASSERT(iter != leafNodeMap.end());
+			if (iter == leafNodeMap.end() || !iter->second) return false;
             pNode->neighborNodeList[2] = iter->second;
         }
         if (pNode->element.x > 0) // 좌
@@ -335,7 +423,7 @@ void SpaceDivideTree::SetNeighborNode()
             dwNeighborCol = pNode->element.x - 1;
             dwNeighborRow = pNode->element.y * dwNumPatchCount;
             auto iter = leafNodeMap.find(dwNeighborRow + dwNeighborCol);
-            _ASSERT(iter != leafNodeMap.end());
+			if (iter == leafNodeMap.end() || !iter->second) return false;
             pNode->neighborNodeList[1] = iter->second;
         }
         if (pNode->element.x < dwNumPatchCount - 1) // 우
@@ -343,15 +431,19 @@ void SpaceDivideTree::SetNeighborNode()
             dwNeighborCol = pNode->element.x + 1;
             dwNeighborRow = pNode->element.y * dwNumPatchCount;
             auto iter = leafNodeMap.find(dwNeighborRow + dwNeighborCol);
-            _ASSERT(iter != leafNodeMap.end());
+			if (iter == leafNodeMap.end() || !iter->second) return false;
             pNode->neighborNodeList[0] = iter->second;
         }
     }
+	return true;
 }
 
-void SpaceDivideTree::UpdateVertexList(std::shared_ptr<SectionNode> pNode)
+bool SpaceDivideTree::UpdateVertexList(std::shared_ptr<SectionNode> pNode)
 {
-    int iNumCols = terrain.lock()->colNum;
+    auto terrainOwner = terrain.lock();
+	if (!terrainOwner || !pNode || pNode->cornerIndexList.size() < 4u)
+		return false;
+	int iNumCols = terrainOwner->colNum;
     int iStartRow = pNode->cornerIndexList[0] / iNumCols;
     int iEndRow = pNode->cornerIndexList[2] / iNumCols;
     int iStartCol = pNode->cornerIndexList[0] % iNumCols;
@@ -362,7 +454,10 @@ void SpaceDivideTree::UpdateVertexList(std::shared_ptr<SectionNode> pNode)
     pNode->vertices.resize((iEndCol - iStartCol + 1) * (iEndRow - iStartRow + 1));
 
     int iIndex = 0;
-    auto& terrainVertexList = terrain.lock()->vertices;
+    auto& terrainVertexList = terrainOwner->vertices;
+	if (iStartRow < 0 || iStartCol < 0 || iEndRow < iStartRow || iEndCol < iStartCol ||
+		static_cast<size_t>(iEndRow) * iNumCols + iEndCol >= terrainVertexList.size())
+		return false;
     for (int iRow = iStartRow; iRow <= iEndRow; iRow++)
     {
         for (int iCol = iStartCol; iCol <= iEndCol; iCol++)
@@ -371,6 +466,7 @@ void SpaceDivideTree::UpdateVertexList(std::shared_ptr<SectionNode> pNode)
             pNode->vertices[iIndex++] = terrainVertexList[iCurrentIndex];
         }
     }
+	return true;
 }
 
 UINT SpaceDivideTree::CheckSize(UINT dwSize)
@@ -402,6 +498,9 @@ UINT SpaceDivideTree::CheckSize(UINT dwSize)
 
 std::shared_ptr<SectionNode> SpaceDivideTree::CreateNode(std::shared_ptr<SectionNode> pParent, DWORD LT, DWORD RT, DWORD LB, DWORD RB)
 {
+	const auto terrainOwner = terrain.lock();
+	if (!terrainOwner || RT <= LT || LB <= LT || RB <= LB)
+		return nullptr;
     SectionNodeDesc desc;
 
     desc.pParent = pParent;
@@ -409,7 +508,7 @@ std::shared_ptr<SectionNode> SpaceDivideTree::CreateNode(std::shared_ptr<Section
     desc.RT = RT;
     desc.LB = LB;
     desc.RB = RB;
-    desc.colNum = terrain.lock()->colNum;
+    desc.colNum = terrainOwner->colNum;
 
     std::shared_ptr<SectionNode> NewNode = std::make_shared<SectionNode>(desc);
 

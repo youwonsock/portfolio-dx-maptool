@@ -21,11 +21,12 @@ class AssetLocator
 public:
     static AssetLocator& Instance();
 
-    bool Initialize(const std::filesystem::path& executablePath,
-                    const std::optional<std::filesystem::path>& commandLineRoot = std::nullopt);
+    bool Init(const std::filesystem::path& executablePath,
+              const std::optional<std::filesystem::path>& commandLineRoot = std::nullopt);
+    void Release();
     bool SetAssetRoot(const std::filesystem::path& root);
     bool LoadRegistry(const std::filesystem::path& registryPath);
-    void Register(AssetRecord record);
+    bool Register(AssetRecord record);
 
     [[nodiscard]] std::optional<std::filesystem::path> Resolve(const std::string& assetId) const;
     [[nodiscard]] std::string CanonicalId(const std::string& assetIdOrAlias) const;
@@ -34,7 +35,10 @@ public:
 
 private:
     AssetLocator();
-    void RegisterBuiltins();
+    bool ParseRegistry(const std::filesystem::path& registryPath,
+                       std::unordered_map<std::string, AssetRecord>& records,
+                       std::unordered_map<std::string, std::string>& aliases,
+                       std::string& errorMessage) const;
     void SetError(std::string message) const;
 
     mutable std::mutex mutex_;

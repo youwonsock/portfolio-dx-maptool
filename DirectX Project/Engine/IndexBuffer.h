@@ -5,9 +5,9 @@ class IndexBuffer
 private:
 	ComPtr<ID3D11Buffer> indexBuffer;
 
-	UINT stride;
-	UINT offset;
-	UINT indexCount;
+	UINT stride = 0;
+	UINT offset = 0;
+	UINT indexCount = 0;
 public:
 	ComPtr<ID3D11Buffer> GetIndexBuffer() { return indexBuffer; }
 	UINT GetStride() { return stride; }
@@ -15,7 +15,8 @@ public:
 	UINT GetIndexCount() { return indexCount; }
 
 public:
-	void CreateIndexBuffer(const std::vector<UINT>& indices);
+	bool Init(const std::vector<UINT>& indices);
+	void Release();
 	void PushData();
 
 	IndexBuffer();

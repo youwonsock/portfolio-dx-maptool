@@ -18,6 +18,14 @@ Texture::Texture() : ResourceBase(ResourceType::Texture)
 
 Texture::~Texture()
 {
+	Release();
+}
+
+void Texture::Release()
+{
+	shaderResourceView.Reset();
+	size = Vector2::Zero;
+	path.clear();
 }
 
 ComPtr<ID3D11Texture2D> Texture::GetTexture2D()
@@ -54,7 +62,12 @@ const std::shared_ptr<DirectX::ScratchImage> Texture::GetInfo()
 // compute shader 에서는 unordered access view 를 사용하기 떄문에 dynamic 사용 불가능
 bool Texture::Load(const std::wstring& path)
 {
-    this->path = path;
+	// A Texture instance represents one resource generation.  Drop any old
+	// generation before attempting a new load so a failed load cannot leave a
+	// stale SRV that callers might mistake for the requested asset.
+	Release();
+    if (path.empty() || !Global::g_device)
+		return false;
 
     ComPtr<ID3D11Texture2D> texture;
 	ComPtr<ID3D11ShaderResourceView> loadedShaderResourceView;
@@ -71,11 +84,12 @@ bool Texture::Load(const std::wstring& path)
             hr = DirectX::CreateShaderResourceViewEx(Global::g_device.Get(), imageobj->GetImages(), imageobj->GetImageCount()
                                                     , mdata, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0
                                                     , CREATETEX_DEFAULT, loadedShaderResourceView.ReleaseAndGetAddressOf());
-            if (SUCCEEDED(hr))
+			if (SUCCEEDED(hr))
             {
 				shaderResourceView = loadedShaderResourceView;
                 size.x = mdata.width;
                 size.y = mdata.height;
+				this->path = path;
                 return true;
             }
             else
@@ -106,6 +120,7 @@ bool Texture::Load(const std::wstring& path)
 				shaderResourceView = loadedShaderResourceView;
                 size.x = mdata.width;
                 size.y = mdata.height;
+				this->path = path;
                 return true;
             }
             else
@@ -136,6 +151,7 @@ bool Texture::Load(const std::wstring& path)
 				shaderResourceView = loadedShaderResourceView;
                 size.x = mdata.width;
                 size.y = mdata.height;
+				this->path = path;
                 return true;
             }
             else
@@ -154,17 +170,23 @@ bool Texture::Load(const std::wstring& path)
     return false;
 }
 
-void Texture::CreateTexture(int width, int height)
+bool Texture::Init2D(int width, int height)
 {
+	Release();
 	if (width <= 0 || height <= 0)
-		return;
+		return false;
+	if (!Global::g_device)
+		return false;
+	const auto pixelBytes = dx::TextureByteCount(static_cast<UINT>(width), static_cast<UINT>(height));
+	if (!pixelBytes)
+		return false;
 
     D3D11_TEXTURE2D_DESC desc;
     D3D11_SUBRESOURCE_DATA data;
     ZeroMemory(&desc, sizeof(desc));
     ZeroMemory(&data, sizeof(data));
 
-    std::vector<BYTE> buffer(static_cast<size_t>(width) * height * 4, 0);
+    std::vector<BYTE> buffer(*pixelBytes, 0);
 
 	data.pSysMem = buffer.data();
 	data.SysMemPitch = width * 4;
@@ -184,34 +206,33 @@ void Texture::CreateTexture(int width, int height)
 	desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
 	desc.MiscFlags = 0;
 
-    size.x = width;
-    size.y = height;
-
     ComPtr<ID3D11Texture2D> texture;
 	HRESULT hr = Global::g_device->CreateTexture2D(&desc, &data, texture.ReleaseAndGetAddressOf());
 
-    if(FAILED(hr))
-    {
-        ReportTextureFailure(path, L"dynamic texture creation", hr);
-        return;
+	if(FAILED(hr))
+	{
+		ReportTextureFailure(path, L"dynamic texture creation", hr);
+		return false;
     }
 
     ComPtr<ID3D11ShaderResourceView> loadedShaderResourceView;
     hr = Global::g_device->CreateShaderResourceView(texture.Get(), nullptr, loadedShaderResourceView.ReleaseAndGetAddressOf());
 
-    if (FAILED(hr))
-    {
-        ReportTextureFailure(path, L"dynamic shader-resource creation", hr);
-        return;
-    }
+	if (FAILED(hr))
+	{
+		ReportTextureFailure(path, L"dynamic shader-resource creation", hr);
+		return false;
+	}
 
-    shaderResourceView = loadedShaderResourceView;
-
+	shaderResourceView = loadedShaderResourceView;
+	size.x = width;
+	size.y = height;
+	return true;
 }
 
 bool Texture::UpdateTexture(const std::vector<BYTE>& colors)
 {
-	if (shaderResourceView == nullptr)
+	if (shaderResourceView == nullptr || !Global::g_immediateContext)
 		return false;
 
     ComPtr<ID3D11Texture2D> texture;
@@ -228,7 +249,7 @@ bool Texture::UpdateTexture(const std::vector<BYTE>& colors)
 	if (!isRgba8 && !isBgra8)
 		return false;
 	const auto requiredSize = dx::TextureByteCount(desc.Width, desc.Height);
-	if (!requiredSize || colors.size() < *requiredSize)
+	if (!requiredSize || colors.size() != *requiredSize)
 		return false;
 
     D3D11_MAPPED_SUBRESOURCE mappedResource;
@@ -360,7 +381,9 @@ void Texture::GetTextureRGBAData(std::vector<BYTE>& colors)
 
 bool Texture::LoadCubemapTexture(const std::wstring& path)
 {
-    this->path = path;
+	Release();
+    if (path.empty() || !Global::g_device)
+        return false;
 
     ComPtr<ID3D11Texture2D> texture;
 	ComPtr<ID3D11ShaderResourceView> loadedShaderResourceView;
@@ -371,6 +394,11 @@ bool Texture::LoadCubemapTexture(const std::wstring& path)
     HRESULT hr = DirectX::GetMetadataFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, mdata);
     if (SUCCEEDED(hr))
     {
+        if (!mdata.IsCubemap())
+        {
+            ReportTextureFailure(path, L"cubemap validation", E_INVALIDARG);
+            return false;
+        }
         hr = DirectX::LoadFromDDSFile(path.c_str(), DirectX::DDS_FLAGS_NONE, &mdata, *imageobj);
         if (SUCCEEDED(hr))
         {
@@ -382,6 +410,7 @@ bool Texture::LoadCubemapTexture(const std::wstring& path)
                 shaderResourceView = loadedShaderResourceView;
                 size.x = mdata.width;
                 size.y = mdata.height;
+                this->path = path;
                 return true;
             }
             else
@@ -397,77 +426,38 @@ bool Texture::LoadCubemapTexture(const std::wstring& path)
         }
     }
 
-    // load png, jpg, etc Texture file
+    // WIC/TGA images are 2D resources and cannot satisfy a cubemap
+    // declaration.  Never reinterpret them or synthesize a replacement.
     hr = DirectX::GetMetadataFromWICFile(path.c_str(), DirectX::WIC_FLAGS_NONE, mdata);
     if (SUCCEEDED(hr))
     {
-        hr = DirectX::LoadFromWICFile(path.c_str(), DirectX::WIC_FLAGS_NONE, &mdata, *imageobj);
-        if (SUCCEEDED(hr))
-        {
-            hr = DirectX::CreateShaderResourceViewEx(Global::g_device.Get(), imageobj->GetImages(), imageobj->GetImageCount()
-                , mdata, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0
-                , CREATETEX_DEFAULT, loadedShaderResourceView.ReleaseAndGetAddressOf());
-            if (SUCCEEDED(hr))
-            {
-                shaderResourceView = loadedShaderResourceView;
-                size.x = mdata.width;
-                size.y = mdata.height;
-                return true;
-            }
-            else
-            {
-                ReportTextureFailure(path, L"cubemap WIC shader-resource creation", hr);
-                return false;
-            }
-        }
-        else
-        {
-            ReportTextureFailure(path, L"cubemap WIC decoding", hr);
-            return false;
-        }
+        ReportTextureFailure(path, L"cubemap validation", E_INVALIDARG);
+        return false;
     }
 
     // load tga Texture file
     hr = DirectX::GetMetadataFromTGAFile(path.c_str(), DirectX::TGA_FLAGS_NONE, mdata);
     if (SUCCEEDED(hr))
     {
-        hr = DirectX::LoadFromTGAFile(path.c_str(), DirectX::TGA_FLAGS_NONE, &mdata, *imageobj);
-        if (SUCCEEDED(hr))
-        {
-            hr = DirectX::CreateShaderResourceViewEx(Global::g_device.Get(), imageobj->GetImages(), imageobj->GetImageCount()
-                , mdata, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0
-                , CREATETEX_DEFAULT, loadedShaderResourceView.ReleaseAndGetAddressOf());
-            if (SUCCEEDED(hr))
-            {
-                shaderResourceView = loadedShaderResourceView;
-                size.x = mdata.width;
-                size.y = mdata.height;
-                return true;
-            }
-            else
-            {
-                ReportTextureFailure(path, L"cubemap TGA shader-resource creation", hr);
-                return false;
-            }
-        }
-        else
-        {
-            ReportTextureFailure(path, L"cubemap TGA decoding", hr);
-            return false;
-        }
+        ReportTextureFailure(path, L"cubemap validation", E_INVALIDARG);
+        return false;
     }
 
     return false;
 }
 
-void Texture::CreateCubemapTexture(UINT width, UINT height)
+bool Texture::InitCubemap(UINT width, UINT height)
 {
-	if (width == 0 || height == 0)
-		return;
+	Release();
+	if (width == 0 || height == 0 || !Global::g_device)
+		return false;
+	const auto faceSizeOptional = dx::TextureByteCount(width, height);
+	if (!faceSizeOptional || *faceSizeOptional > (std::numeric_limits<size_t>::max)() / 6u)
+		return false;
 
     D3D11_TEXTURE2D_DESC desc;
 	ZeroMemory(&desc, sizeof(desc));
-	const size_t faceSize = static_cast<size_t>(width) * height * 4;
+	const size_t faceSize = *faceSizeOptional;
 	std::vector<BYTE> pixels(faceSize * 6, 0);
 	std::array<D3D11_SUBRESOURCE_DATA, 6> data{};
 	for (UINT face = 0; face < 6; ++face)
@@ -489,21 +479,26 @@ void Texture::CreateCubemapTexture(UINT width, UINT height)
 	desc.CPUAccessFlags = 0;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
 
-	size.x = width;
-	size.y = height;
-
 	ComPtr<ID3D11Texture2D> texture;
 	HRESULT hr = Global::g_device->CreateTexture2D(&desc, data.data(), texture.ReleaseAndGetAddressOf());
 
 	if (FAILED(hr))
 	{
 		Utils::ShowErrorMessage(hr);
-		return;
+		return false;
 	}
 
-	hr = Global::g_device->CreateShaderResourceView(texture.Get(), nullptr, shaderResourceView.ReleaseAndGetAddressOf());
+	ComPtr<ID3D11ShaderResourceView> loadedShaderResourceView;
+	hr = Global::g_device->CreateShaderResourceView(texture.Get(), nullptr, loadedShaderResourceView.ReleaseAndGetAddressOf());
 
 	if (FAILED(hr))
+	{
 		Utils::ShowErrorMessage(hr);
+		return false;
+	}
+	shaderResourceView = loadedShaderResourceView;
+	size.x = width;
+	size.y = height;
+	return true;
 
 }

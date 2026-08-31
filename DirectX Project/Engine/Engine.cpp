@@ -7,7 +7,12 @@
 
 Engine::Engine(EngineDesc& desc)
 {
-	window->CreateClientWindow(desc.hInstance, desc.appName.c_str(), desc.width, desc.height);
+	if (!window->Init(desc.hInstance, desc.appName.c_str(), desc.width, desc.height))
+	{
+		exitCode = 1;
+		return;
+	}
+	windowInitialized = true;
 
 	vSync = desc.vsync;
 	app = desc.app;
@@ -17,9 +22,14 @@ Engine::Engine(EngineDesc& desc)
 
 bool Engine::EngineInit()
 {
+	released = false;
+	if (!windowInitialized || !window || !Global::g_hWnd)
+		return false;
 	graphics = std::make_shared<Graphics>();
 
-	graphics->Init(vSync);
+	if (!graphics->Init(vSync))
+		return false;
+	graphicsInitialized = true;
 	window->SetResizeCallback([this](UINT width, UINT height)
 	{
 		if (graphics)
@@ -29,28 +39,46 @@ bool Engine::EngineInit()
 	// Init Manager
 	{
 		TimeManager::GetInstance().Init();
+		timeInitialized = true;
 		if (!InputManager::GetInstance().Init(Global::g_hInstance, Global::g_hWnd, true))
 			return false;
-		ResourceManager::GetInstance().Init();
-		ImGuiManager::GetInstance().Init();
+		inputInitialized = true;
+		if (!ResourceManager::GetInstance().Init())
+			return false;
+		resourcesInitialized = true;
+		if (!ImGuiManager::GetInstance().Init())
+			return false;
+		imguiInitialized = true;
+		if (!InstancingManager::GetInstance().Init())
+			return false;
+		instancingInitialized = true;
 	}
 
 	if (app != nullptr)
 	{
-		app->Init();
-		if (!app->IsHealthy())
+		// The app owns cleanup for a partially completed Init.  Mark the stage
+		// before entering it so EngineRelease can still invoke its idempotent
+		// Release when an implementation reports failure.
+		appInitialized = true;
+		if (!app->Init())
 			return false;
 	}
 	else
 	{
-		Init();
+		appInitialized = true;
+		if (!Init())
+			return false;
 	}
 
 	{
-		SceneManager::GetInstance().Init();
+		sceneInitialized = true;
+		if (!SceneManager::GetInstance().Init())
+			return false;
 		SceneManager::GetInstance().BeginPlay();
 
-		CameraManager::GetInstance().Init();
+		cameraInitialized = true;
+		if (!CameraManager::GetInstance().Init())
+			return false;
 	}
 
 	return true;
@@ -84,7 +112,11 @@ bool Engine::EngineUpdate()
 	// update manager
 	{
 		TimeManager::GetInstance().Update();
-		InputManager::GetInstance().Update();
+		if (!InputManager::GetInstance().Update())
+		{
+			exitCode = exitCode == 0 ? 2 : exitCode;
+			return false;
+		}
 		ImGuiManager::GetInstance().Update();
 	}
 
@@ -112,7 +144,7 @@ bool Engine::EngineUpdate()
 
 bool Engine::EngineRender()
 {
-	if (!graphics->IsReadyForRender())
+	if (!graphics || !graphics->IsReadyForRender())
 		return true;
 
 	graphics->PreRender();
@@ -142,24 +174,72 @@ bool Engine::EngineRender()
 
 bool Engine::EngineRelease()
 {
-	if (app != nullptr)
-		app->Release();
-	else
-		Release();
+	if (released)
+		return true;
+	released = true;
 
-	CameraManager::GetInstance().Release();
-	SceneManager::GetInstance().Release();
-	InputManager::GetInstance().Release();
-	InstancingManager::GetInstance().ClearBuffer();
-	ResourceManager::GetInstance().Release();
-	ShaderManager::GetInstance().Clear();
-	ImGuiManager::GetInstance().Release();
-
-	return graphics->Release();
+	if (cameraInitialized)
+	{
+		CameraManager::GetInstance().Release();
+		cameraInitialized = false;
+	}
+	if (sceneInitialized)
+	{
+		SceneManager::GetInstance().Release();
+		sceneInitialized = false;
+	}
+	if (appInitialized)
+	{
+		if (app != nullptr)
+			app->Release();
+		else
+			Release();
+		appInitialized = false;
+	}
+	if (instancingInitialized)
+	{
+		InstancingManager::GetInstance().Release();
+		instancingInitialized = false;
+	}
+	if (imguiInitialized)
+	{
+		ImGuiManager::GetInstance().Release();
+		imguiInitialized = false;
+	}
+	if (resourcesInitialized)
+	{
+		ResourceManager::GetInstance().Release();
+		ShaderManager::GetInstance().Release();
+		resourcesInitialized = false;
+	}
+	if (inputInitialized)
+	{
+		InputManager::GetInstance().Release();
+		inputInitialized = false;
+	}
+	if (timeInitialized)
+	{
+		TimeManager::GetInstance().Release();
+		timeInitialized = false;
+	}
+	const bool graphicsResult = graphicsInitialized && graphics
+		? graphics->Release() : true;
+	graphicsInitialized = false;
+	if (windowInitialized && window)
+	{
+		window->Release();
+		windowInitialized = false;
+	}
+	return graphicsResult;
 }
 
 void Engine::Run()
 {
+	// The inheritance-style GAME_RUN macro initializes the public Window before
+	// entering Run.  Record that already-completed stage so the same fail-fast
+	// cleanup path is used for both engine construction styles.
+	if (!windowInitialized && window && window->IsInitialized())
+		windowInitialized = true;
 	if (!EngineInit())
 	{
 		exitCode = 1;
@@ -187,7 +267,10 @@ void Engine::Run()
 					fixedUpdateSucceeded = EngineFixedUpdate();
 			});
 			if (!fixedUpdateSucceeded)
+			{
+				exitCode = exitCode == 0 ? 2 : exitCode;
 				break;
+			}
 
 			if (window->IsMinimized() || !graphics->IsReadyForRender())
 			{

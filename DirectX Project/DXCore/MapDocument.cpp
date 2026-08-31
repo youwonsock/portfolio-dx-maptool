@@ -150,7 +150,57 @@ std::filesystem::path ResolveLegacySidecar(const std::filesystem::path& mapPath,
     error.clear();
     if (std::filesystem::exists(raw, error))
         return raw;
-    return mapPath.parent_path() / raw;
+
+    error.clear();
+    const auto relativeToMap = mapPath.parent_path() / raw;
+    if (std::filesystem::exists(relativeToMap, error))
+        return relativeToMap;
+
+    // Older v1 files often persisted paths relative to the executable, for
+    // example "../../Res/MapData/foo.splat".  Resolve that legacy spelling
+    // against the Res directory containing the map while keeping the path
+    // inside that directory.  This is format normalization, not a content
+    // substitution: a missing candidate still fails at the caller.
+    std::filesystem::path resRoot;
+    for (auto parent = mapPath.parent_path(); !parent.empty(); parent = parent.parent_path())
+    {
+        if (parent.filename() == L"Res")
+        {
+            resRoot = parent;
+            break;
+        }
+        const auto next = parent.parent_path();
+        if (next == parent)
+            break;
+    }
+    if (!resRoot.empty())
+    {
+        auto component = raw.begin();
+        for (; component != raw.end() && *component != L"Res"; ++component)
+        {
+        }
+        if (component != raw.end())
+        {
+            ++component;
+            std::filesystem::path suffix;
+            for (; component != raw.end(); ++component)
+                suffix /= *component;
+            const auto normalized = (resRoot / suffix).lexically_normal();
+            const auto normalizedRoot = resRoot.lexically_normal();
+            auto normalizedIt = normalized.begin();
+            auto rootIt = normalizedRoot.begin();
+            const auto rootEnd = normalizedRoot.end();
+            for (; rootIt != rootEnd && normalizedIt != normalized.end(); ++rootIt, ++normalizedIt)
+            {
+                if (*rootIt != *normalizedIt)
+                    break;
+            }
+            if (rootIt == rootEnd && std::filesystem::exists(normalized, error))
+                return normalized;
+        }
+    }
+
+    return relativeToMap;
 }
 
 std::string LegacyAssetId(const std::string& modelName)
@@ -184,29 +234,41 @@ bool HasValidPayload(const MapDocument& document)
     });
 }
 
-void ReadLegacySplatDescriptor(const std::filesystem::path& mapPath, MapDocument& document)
+bool ReadLegacySplatDescriptor(const std::filesystem::path& mapPath, MapDocument& document)
 {
-    const auto path = ResolveLegacySidecar(mapPath, document.legacySources.splatDescriptorPath);
-    BinaryReader reader(path, 8ull * 1024ull * 1024ull);
-    if (!reader.IsOpen())
-        return;
-    for (auto& id : document.splatTextureAssetIds)
-    {
-        if (!reader.ReadString(id, 32u * 1024u))
-            return;
-    }
+	if (document.legacySources.splatDescriptorPath.empty())
+		return false;
+	const auto path = ResolveLegacySidecar(mapPath, document.legacySources.splatDescriptorPath);
+	BinaryReader reader(path, 8ull * 1024ull * 1024ull);
+	if (!reader.IsOpen())
+		return false;
+	for (auto& id : document.splatTextureAssetIds)
+	{
+		if (!reader.ReadString(id, 32u * 1024u) || id.empty())
+			return false;
+	}
+	std::string alphaPath;
+	if (!reader.ReadString(alphaPath, 32u * 1024u) || alphaPath.empty())
+		return false;
+	const auto resolvedAlphaPath = ResolveLegacySidecar(path, alphaPath);
+	std::error_code error;
+	if (!std::filesystem::is_regular_file(resolvedAlphaPath, error))
+		return false;
+	return true;
 }
 
-void ReadLegacyScene(const std::filesystem::path& mapPath, MapDocument& document)
+bool ReadLegacyScene(const std::filesystem::path& mapPath, MapDocument& document)
 {
-    const auto path = ResolveLegacySidecar(mapPath, document.legacySources.scenePath);
-    BinaryReader reader(path, 256ull * 1024ull * 1024ull);
-    if (!reader.IsOpen())
-        return;
+	if (document.legacySources.scenePath.empty())
+		return false;
+	const auto path = ResolveLegacySidecar(mapPath, document.legacySources.scenePath);
+	BinaryReader reader(path, 256ull * 1024ull * 1024ull);
+	if (!reader.IsOpen())
+		return false;
 
-    std::uint32_t totalCount = 0;
-    if (!reader.Read(totalCount) || totalCount > MaxObjects)
-        return;
+	std::uint32_t totalCount = 0;
+	if (!reader.Read(totalCount) || totalCount > MaxObjects)
+		return false;
 
     document.objects.clear();
     document.objects.reserve(totalCount);
@@ -217,12 +279,12 @@ void ReadLegacyScene(const std::filesystem::path& mapPath, MapDocument& document
         if (!reader.ReadString(modelName, 32u * 1024u) || !reader.Read(groupCount))
         {
             document.objects.clear();
-            return;
+            return false;
         }
         if (groupCount == 0 || groupCount > totalCount - document.objects.size())
         {
             document.objects.clear();
-            return;
+            return false;
         }
 
         for (std::uint32_t i = 0; i < groupCount; ++i)
@@ -236,7 +298,7 @@ void ReadLegacyScene(const std::filesystem::path& mapPath, MapDocument& document
                 !reader.Read(object.transform.scale))
             {
                 document.objects.clear();
-                return;
+                return false;
             }
             object.assetId = LegacyAssetId(modelName);
             object.transform.rotationRadians = {
@@ -246,6 +308,7 @@ void ReadLegacyScene(const std::filesystem::path& mapPath, MapDocument& document
             document.objects.push_back(std::move(object));
         }
     }
+	return true;
 }
 
 MapLoadResult LoadV1(const std::filesystem::path& path)
@@ -285,8 +348,15 @@ MapLoadResult LoadV1(const std::filesystem::path& path)
     const auto texelCount = static_cast<std::uint64_t>(rows) * columns;
     document.worldHeights.assign(static_cast<std::size_t>(texelCount), 0.0f);
     document.splatRgba.assign(static_cast<std::size_t>(texelCount * 4u), 0u);
-    ReadLegacySplatDescriptor(path, document);
-    ReadLegacyScene(path, document);
+    // A v1 map always needs its splat descriptor, while an empty scene path
+    // legitimately represents a map with no placed objects.  A declared
+    // scene sidecar remains strict: if it is present in the header it must be
+    // readable and valid rather than being replaced with an empty scene.
+    if (!ReadLegacySplatDescriptor(path, document) ||
+        (!document.legacySources.scenePath.empty() && !ReadLegacyScene(path, document)))
+        return {Failure(BinaryError::InvalidFormat, "legacy map sidecar could not be read", reader.Offset()), {}};
+    if (!HasValidPayload(document))
+        return {Failure(BinaryError::InvalidFormat, "legacy map contains invalid payload data", reader.Offset()), {}};
     return {{}, std::move(document)};
 }
 

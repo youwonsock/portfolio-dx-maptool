@@ -42,6 +42,6 @@ public:
 	ModelMesh() { MakeGeometry(); }
 	~ModelMesh() {}
 	
-	void CreateBuffers();
+	bool InitBuffers();
 };
 

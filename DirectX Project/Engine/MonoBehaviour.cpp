@@ -9,8 +9,9 @@ MonoBehaviour::~MonoBehaviour()
 {
 }
 
-void MonoBehaviour::Init()
+bool MonoBehaviour::Init()
 {
+	return true;
 }
 
 void MonoBehaviour::BeginPlay()

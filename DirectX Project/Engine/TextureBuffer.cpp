@@ -1,63 +1,56 @@
 #include "pch.h"
 #include "TextureBuffer.h"
 
-void TextureBuffer::CreateBuffer(ComPtr<ID3D11Texture2D> src)
+bool TextureBuffer::InitInput(ComPtr<ID3D11Texture2D> src)
 {
-	CreateInput(src);
-	CreateSRV();
-	CreateOutput();
-	CreateUAV();
-	CreateResult();
-}
+	if (!src || !Global::g_device || !Global::g_immediateContext)
+		return false;
+	D3D11_TEXTURE2D_DESC sourceDesc{};
+	src->GetDesc(&sourceDesc);
+	width = sourceDesc.Width;
+	height = sourceDesc.Height;
+	arraySize = sourceDesc.ArraySize;
+	format = sourceDesc.Format;
+	if (width == 0 || height == 0 || arraySize == 0 || format == DXGI_FORMAT_UNKNOWN)
+		return false;
 
-void TextureBuffer::CreateInput(ComPtr<ID3D11Texture2D> src)
-{
-	D3D11_TEXTURE2D_DESC srcDesc;
-	src->GetDesc(&srcDesc);
-
-	width = srcDesc.Width;
-	height = srcDesc.Height;
-	arraySize = srcDesc.ArraySize;
-	format = srcDesc.Format;
-
-	D3D11_TEXTURE2D_DESC desc;
-	ZeroMemory(&desc, sizeof(D3D11_TEXTURE2D_DESC));
-	desc.Width = width;
-	desc.Height = height;
-	desc.ArraySize = arraySize;
-	desc.Format = format;
-	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS; // D3D11_BIND_UNORDERED_ACCESS : 여러 스레드에서 임시로 순서가 지정되지 않은 읽기/쓰기 엑세스 허용
-	desc.MipLevels = 1;
-	desc.SampleDesc.Count = 1;
-
-	HRESULT hr = Global::g_device->CreateTexture2D(&desc, nullptr, input.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
-
+	D3D11_TEXTURE2D_DESC desc = sourceDesc;
+	desc.Usage = D3D11_USAGE_DEFAULT;
+	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
+	desc.CPUAccessFlags = 0;
+	desc.MiscFlags &= D3D11_RESOURCE_MISC_TEXTURECUBE;
+	if (FAILED(Global::g_device->CreateTexture2D(&desc, nullptr, input.ReleaseAndGetAddressOf())))
+		return false;
 	Global::g_immediateContext->CopyResource(input.Get(), src.Get());
+	return true;
 }
 
-void TextureBuffer::CreateSRV()
+bool TextureBuffer::InitSRV()
 {
-	D3D11_TEXTURE2D_DESC desc;
-	input->GetDesc(&desc);
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
-	ZeroMemory(&srvDesc, sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC));
-	srvDesc.Format = desc.Format;
-	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY; 
-	srvDesc.Texture2D.MipLevels = desc.MipLevels;
-	srvDesc.Texture2DArray.ArraySize = arraySize;
-
-	HRESULT hr = Global::g_device->CreateShaderResourceView(input.Get(), &srvDesc, srv.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	if (!input)
+		return false;
+	D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+	desc.Format = format;
+	if (arraySize > 1)
+	{
+		desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+		desc.Texture2DArray.ArraySize = arraySize;
+		desc.Texture2DArray.MipLevels = 1;
+	}
+	else
+	{
+		desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+		desc.Texture2D.MipLevels = 1;
+	}
+	return SUCCEEDED(Global::g_device->CreateShaderResourceView(input.Get(), &desc,
+		srv.ReleaseAndGetAddressOf()));
 }
 
-void TextureBuffer::CreateOutput()
+bool TextureBuffer::InitOutput()
 {
-	D3D11_TEXTURE2D_DESC desc;
-	ZeroMemory(&desc, sizeof(D3D11_TEXTURE2D_DESC));
+	if (!Global::g_device || width == 0 || height == 0 || arraySize == 0)
+		return false;
+	D3D11_TEXTURE2D_DESC desc{};
 	desc.Width = width;
 	desc.Height = height;
 	desc.ArraySize = arraySize;
@@ -65,52 +58,73 @@ void TextureBuffer::CreateOutput()
 	desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_SHADER_RESOURCE;
 	desc.MipLevels = 1;
 	desc.SampleDesc.Count = 1;
-
-
-	HRESULT hr = Global::g_device->CreateTexture2D(&desc, nullptr, output.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	return SUCCEEDED(Global::g_device->CreateTexture2D(&desc, nullptr,
+		output.ReleaseAndGetAddressOf()));
 }
 
-void TextureBuffer::CreateUAV()
+bool TextureBuffer::InitUAV()
 {
-	D3D11_TEXTURE2D_DESC desc;
-	output->GetDesc(&desc);
-
-	D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc;
-	ZeroMemory(&uavDesc, sizeof(D3D11_UNORDERED_ACCESS_VIEW_DESC));
-	//uavDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	uavDesc.Format = DXGI_FORMAT_UNKNOWN;
-	uavDesc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2DARRAY;
-	uavDesc.Texture2DArray.ArraySize = arraySize;
-
-	HRESULT hr = Global::g_device->CreateUnorderedAccessView(output.Get(), &uavDesc, uav.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	if (!output)
+		return false;
+	D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
+	desc.Format = DXGI_FORMAT_UNKNOWN;
+	if (arraySize > 1)
+	{
+		desc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2DARRAY;
+		desc.Texture2DArray.ArraySize = arraySize;
+	}
+	else
+	{
+		desc.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D;
+	}
+	return SUCCEEDED(Global::g_device->CreateUnorderedAccessView(output.Get(), &desc,
+		uav.ReleaseAndGetAddressOf()));
 }
 
-void TextureBuffer::CreateResult()
+bool TextureBuffer::InitResult()
 {
-	D3D11_TEXTURE2D_DESC desc;
-	output->GetDesc(&desc);
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
-	ZeroMemory(&srvDesc, sizeof(D3D11_SHADER_RESOURCE_VIEW_DESC));
-	srvDesc.Format = desc.Format;
-	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
-	srvDesc.Texture2DArray.ArraySize = arraySize;
-	srvDesc.Texture2DArray.MipLevels = 1;
-
-	HRESULT hr = Global::g_device->CreateShaderResourceView(output.Get(), &srvDesc, outputSRV.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	if (!output)
+		return false;
+	D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+	desc.Format = format;
+	if (arraySize > 1)
+	{
+		desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DARRAY;
+		desc.Texture2DArray.ArraySize = arraySize;
+		desc.Texture2DArray.MipLevels = 1;
+	}
+	else
+	{
+		desc.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+		desc.Texture2D.MipLevels = 1;
+	}
+	return SUCCEEDED(Global::g_device->CreateShaderResourceView(output.Get(), &desc,
+		outputSRV.ReleaseAndGetAddressOf()));
 }
 
-TextureBuffer::TextureBuffer()
+bool TextureBuffer::Init(ComPtr<ID3D11Texture2D> src)
 {
-	
+	Release();
+	if (!InitInput(src) || !InitSRV() || !InitOutput() || !InitUAV() || !InitResult())
+	{
+		Release();
+		return false;
+	}
+	return true;
+}
+
+void TextureBuffer::Release()
+{
+	outputSRV.Reset();
+	uav.Reset();
+	output.Reset();
+	srv.Reset();
+	input.Reset();
+	width = height = arraySize = 0;
+	format = DXGI_FORMAT_UNKNOWN;
 }
 
 TextureBuffer::~TextureBuffer()
 {
+	Release();
 }

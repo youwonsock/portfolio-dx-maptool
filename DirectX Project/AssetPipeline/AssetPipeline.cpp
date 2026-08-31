@@ -624,6 +624,11 @@ std::string TextureTypeName(aiTextureType type)
     switch (type)
     {
     case aiTextureType_DIFFUSE: return "diffuse";
+    // FBX files exported by Unreal and other PBR tools commonly use the
+    // explicit BaseColor slot.  The runtime material model exposes this as
+    // its diffuse/albedo input, so keep the generated filename compatible
+    // with the legacy diffuse slot.
+    case aiTextureType_BASE_COLOR: return "diffuse";
     case aiTextureType_SPECULAR: return "specular";
     case aiTextureType_NORMALS: return "normal";
     case aiTextureType_HEIGHT: return "height";
@@ -643,6 +648,45 @@ bool ReadTextureReference(const aiMaterial& material, aiTextureType type, std::s
         return false;
     stored = textureName.C_Str();
     return !stored.empty();
+}
+
+bool ReadDiffuseTextureReference(const aiMaterial& material, aiTextureType& type,
+                                std::string& stored)
+{
+    type = aiTextureType_DIFFUSE;
+    if (ReadTextureReference(material, type, stored))
+        return true;
+
+    type = aiTextureType_BASE_COLOR;
+    return ReadTextureReference(material, type, stored);
+}
+
+std::string NormalizeTextureReference(std::string value)
+{
+    std::replace(value.begin(), value.end(), '\\', '/');
+    while (value.starts_with("./"))
+        value.erase(0, 2);
+    std::transform(value.begin(), value.end(), value.begin(),
+                   [](unsigned char character) { return static_cast<char>(std::tolower(character)); });
+    return value;
+}
+
+bool EmbeddedTextureMatches(const std::string& reference, const aiTexture& texture)
+{
+    const auto normalizedReference = NormalizeTextureReference(reference);
+    const auto normalizedFilename = NormalizeTextureReference(texture.mFilename.C_Str());
+    if (normalizedReference.empty() || normalizedFilename.empty())
+        return false;
+    if (normalizedReference == normalizedFilename)
+        return true;
+
+    const auto referenceSlash = normalizedReference.find_last_of('/');
+    const auto filenameSlash = normalizedFilename.find_last_of('/');
+    const auto referenceName = referenceSlash == std::string::npos
+        ? normalizedReference : normalizedReference.substr(referenceSlash + 1);
+    const auto filenameName = filenameSlash == std::string::npos
+        ? normalizedFilename : normalizedFilename.substr(filenameSlash + 1);
+    return !referenceName.empty() && referenceName == filenameName;
 }
 
 std::filesystem::path ResolveExternalTexturePath(const std::string& stored,
@@ -725,8 +769,9 @@ EmbeddedTextureFallbacks BuildEmbeddedTextureFallbacks(
         if (!material)
             continue;
 
-        const std::array<aiTextureType, 3> primaryTypes{
-            aiTextureType_DIFFUSE, aiTextureType_SPECULAR, aiTextureType_NORMALS};
+        const std::array<aiTextureType, 4> primaryTypes{
+            aiTextureType_DIFFUSE, aiTextureType_BASE_COLOR,
+            aiTextureType_SPECULAR, aiTextureType_NORMALS};
         for (const auto type : primaryTypes)
         {
             std::string stored;
@@ -754,21 +799,48 @@ EmbeddedTextureFallbacks BuildEmbeddedTextureFallbacks(
     }
 
     EmbeddedTextureFallbacks fallbacks;
-    if (unresolved.empty())
+    std::vector<UnresolvedSlot> orderFallbacks;
+    orderFallbacks.reserve(unresolved.size());
+    for (const auto& slot : unresolved)
+    {
+        std::uint32_t matchingIndex = 0;
+        std::size_t matchingCount = 0;
+        for (unsigned int textureIndex = 0; textureIndex < scene.mNumTextures; ++textureIndex)
+        {
+            const auto* texture = scene.mTextures[textureIndex];
+            if (texture && EmbeddedTextureMatches(slot.stored, *texture))
+            {
+                matchingIndex = textureIndex;
+                ++matchingCount;
+            }
+        }
+        if (matchingCount == 1)
+            fallbacks.emplace(slot.key, matchingIndex);
+        else
+            orderFallbacks.push_back(slot);
+    }
+
+    if (orderFallbacks.empty())
+    {
+        if (!fallbacks.empty())
+            diagnostics.emplace_back(
+                "resolved " + std::to_string(fallbacks.size()) +
+                " unresolved material texture slots by embedded filename");
         return fallbacks;
-    if (scene.mNumTextures != unresolved.size())
+    }
+    if (scene.mNumTextures != orderFallbacks.size())
     {
         diagnostics.emplace_back(
-            "embedded texture fallback was not assigned: " + std::to_string(unresolved.size()) +
+            "embedded texture fallback was not assigned: " + std::to_string(orderFallbacks.size()) +
             " unresolved material slots but the FBX contains " + std::to_string(scene.mNumTextures) +
             " embedded textures");
         return fallbacks;
     }
 
-    for (std::size_t index = 0; index < unresolved.size(); ++index)
-        fallbacks.emplace(unresolved[index].key, static_cast<std::uint32_t>(index));
+    for (std::size_t index = 0; index < orderFallbacks.size(); ++index)
+        fallbacks.emplace(orderFallbacks[index].key, static_cast<std::uint32_t>(index));
     diagnostics.emplace_back(
-        "resolved " + std::to_string(unresolved.size()) +
+        "resolved " + std::to_string(orderFallbacks.size()) +
         " unresolved material texture slots from embedded FBX textures by material slot order");
     return fallbacks;
 }
@@ -850,15 +922,20 @@ std::string CopyTexture(const aiScene& scene, const aiMaterial& material, aiText
     return filename;
 }
 
-void CollectMaterials(const aiScene& scene, const std::filesystem::path& meshFile,
+bool CollectMaterials(const aiScene& scene, const std::filesystem::path& meshFile,
                       const std::filesystem::path& staging, ImportedModel& model,
-                      std::vector<std::string>& diagnostics)
+                      std::vector<std::string>& diagnostics, std::string& error)
 {
     const auto fallbacks = BuildEmbeddedTextureFallbacks(scene, meshFile, diagnostics);
     std::unordered_map<std::uint32_t, std::string> embeddedOutputs;
     model.materials.reserve(scene.mNumMaterials);
     for (unsigned int index = 0; index < scene.mNumMaterials; ++index)
     {
+        if (!scene.mMaterials[index])
+        {
+            error = "imported scene contains a null material at index " + std::to_string(index);
+            return false;
+        }
         const auto& source = *scene.mMaterials[index];
         RuntimeMaterial material;
         material.name = source.GetName().C_Str();
@@ -867,8 +944,20 @@ void CollectMaterials(const aiScene& scene, const std::filesystem::path& meshFil
         material.diffuse = MaterialColor(source, AI_MATKEY_COLOR_DIFFUSE, {1, 1, 1, 1});
         material.specular = MaterialColor(source, AI_MATKEY_COLOR_SPECULAR, {0, 0, 0, 1});
         material.emissive = MaterialColor(source, AI_MATKEY_COLOR_EMISSIVE, {0, 0, 0, 1});
-        material.diffuseFile = CopyTexture(scene, source, aiTextureType_DIFFUSE, index, meshFile,
+        aiTextureType diffuseType = aiTextureType_DIFFUSE;
+        std::string diffuseReference;
+        if (!ReadDiffuseTextureReference(source, diffuseType, diffuseReference))
+        {
+            error = "material '" + material.name + "' does not declare a diffuse texture";
+            return false;
+        }
+        material.diffuseFile = CopyTexture(scene, source, diffuseType, index, meshFile,
                                            staging, fallbacks, embeddedOutputs, diagnostics);
+        if (material.diffuseFile.empty())
+        {
+            error = "material '" + material.name + "' diffuse texture could not be resolved";
+            return false;
+        }
         material.specularFile = CopyTexture(scene, source, aiTextureType_SPECULAR, index, meshFile,
                                             staging, fallbacks, embeddedOutputs, diagnostics);
         material.normalFile = CopyTexture(scene, source, aiTextureType_NORMALS, index, meshFile,
@@ -878,6 +967,7 @@ void CollectMaterials(const aiScene& scene, const std::filesystem::path& meshFil
                                               staging, fallbacks, embeddedOutputs, diagnostics);
         model.materials.push_back(std::move(material));
     }
+    return true;
 }
 
 aiVector3D SampleVector(const aiVectorKey* keys, unsigned int count, double time, const aiVector3D& fallback)
@@ -1233,6 +1323,11 @@ bool VerifyMaterialOutputs(const std::filesystem::path& staging,
 
     for (const auto& material : model.materials)
     {
+        if (material.diffuseFile.empty())
+        {
+            error = "material '" + material.name + "' has no diffuse texture";
+            return false;
+        }
         const std::string files[] = {material.diffuseFile, material.specularFile, material.normalFile};
         for (const auto& file : files)
         {
@@ -1366,7 +1461,9 @@ AssetImportResult AssetPipeline::Import(const AssetImportRequest& request) const
         return cleanupFailure(AssetImportError::ValidationFailure, failureMessage);
     if (model.meshes.empty() || model.bones.empty() || !std::isfinite(model.boundsMin.x))
         return cleanupFailure(AssetImportError::ValidationFailure, "import produced no usable hierarchy or meshes");
-    CollectMaterials(*scene, request.meshFile, staging, model, result.diagnostics);
+    if (!CollectMaterials(*scene, request.meshFile, staging, model,
+                          result.diagnostics, failureMessage))
+        return cleanupFailure(AssetImportError::ValidationFailure, failureMessage);
 
     std::vector<RuntimeClip> clips;
     clips.reserve(clipRequests.size());

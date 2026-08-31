@@ -26,8 +26,10 @@ private:
 public: 
 	ModelRenderer(std::shared_ptr<Shader> shader);
 	virtual ~ModelRenderer();
+	bool Init() override;
+	void Release() override;
 
-	void SetModel(std::shared_ptr<Model> model);
+	bool SetModel(std::shared_ptr<Model> model);
 	void SetPass(UINT8 pass) { this->pass = pass; }
 	bool PlayAnimation(const std::wstring& clipName, bool loop = true,
 		float speed = 1.0f, bool restart = true);

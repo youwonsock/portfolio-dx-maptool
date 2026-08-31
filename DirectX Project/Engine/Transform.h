@@ -29,7 +29,7 @@ private:
 	Vector3 right;
 	Vector3 up;
 
-	// °èÃþ ±¸Á¶
+	// ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½
 	std::shared_ptr<Transform> parent;
 	std::vector<std::shared_ptr<Transform>> children;
 
@@ -37,8 +37,8 @@ public:
 	Transform();
 	~Transform();
 
-	// ComponentÀ»(¸¦) ÅëÇØ »ó¼ÓµÊ
-	void Init() override;
+	// Componentï¿½ï¿½(ï¿½ï¿½) ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½Óµï¿½
+	bool Init() override;
 	void Update() override;
 
 	void UpdateTransform();
@@ -71,7 +71,7 @@ public:
 	Vector3 GetRight() const						{ return right;}
 	Vector3 GetUp() const							{ return up;}
 	
-	// °èÃþ °ü°è
+	// ï¿½ï¿½ï¿½ï¿½ ï¿½ï¿½ï¿½ï¿½
 	bool HasParent() const							  { return parent != nullptr;}
 
 	void SetParent(std::shared_ptr<Transform> parent) { this->parent = parent; }

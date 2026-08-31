@@ -8,7 +8,9 @@ private:
 	std::shared_ptr<Mesh> skyMesh;
 
 public:
+	bool Init() override;
 	void Render() override;
+	void Release() override;
 
 	SkyBox();	
 	~SkyBox();

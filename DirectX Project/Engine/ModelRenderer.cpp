@@ -2,6 +2,7 @@
 #include "ModelRenderer.h"
 
 #include "Material.h"
+#include "Texture.h"
 #include "Model.h"
 #include "ModelAnimation.h"
 #include "ModelMesh.h"
@@ -25,6 +26,38 @@ ModelRenderer::ModelRenderer(std::shared_ptr<Shader> shader)
 }
 
 ModelRenderer::~ModelRenderer() = default;
+
+bool ModelRenderer::Init()
+{
+	if (!shader || !model || !shader->GetScalar("BoneIndex"))
+		return false;
+	const auto ownerObject = owner.lock();
+	if (!ownerObject || !ownerObject->GetTransform())
+		return false;
+	if (!model->GetBoundingBox())
+		return false;
+	for (const auto& material : model->GetMaterials())
+	{
+		if (!material || !material->GetDiffuseMap() || !material->GetDiffuseMap()->GetShaderResourceView())
+			return false;
+		material->SetShader(shader);
+	}
+	for (const auto& mesh : model->GetMeshes())
+		if (!mesh || !mesh->material || !mesh->vertexBuffer || !mesh->indexBuffer)
+			return false;
+	ownerObject->GetTransform()->SetDefaultBoundingBox(model->GetBoundingBox());
+	return true;
+}
+
+void ModelRenderer::Release()
+{
+	model.reset();
+	shader.reset();
+	currentAnimationName.clear();
+	keyframeDesc = {};
+	keyframeDesc.speed = 1.0f;
+	pass = 0;
+}
 
 void ModelRenderer::SelectDefaultAnimation(bool restart)
 {
@@ -56,20 +89,21 @@ void ModelRenderer::SelectDefaultAnimation(bool restart)
 	}
 }
 
-void ModelRenderer::SetModel(std::shared_ptr<Model> model)
+bool ModelRenderer::SetModel(std::shared_ptr<Model> model)
 {
 	const std::wstring previousAnimation = currentAnimationName;
+	if (!model)
+		return false;
+	// A live object may be re-bound after an animation import.  Do not hide a
+	// removed, explicitly selected clip by silently switching to the first
+	// available animation.
+	if (!previousAnimation.empty() && !model->GetAnimationByName(previousAnimation))
+		return false;
 	this->model = std::move(model);
 	keyframeDesc.speed = 1.0f;
 	animationLoop = true;
 
-	if (!this->model)
-	{
-		currentAnimationName.clear();
-		return;
-	}
-
-	if (const auto ownerObject = owner.lock())
+	if (const auto ownerObject = owner.lock(); ownerObject && ownerObject->GetTransform())
 		ownerObject->GetTransform()->SetDefaultBoundingBox(this->model->GetBoundingBox());
 
 	for (const auto& material : this->model->GetMaterials())
@@ -78,8 +112,9 @@ void ModelRenderer::SetModel(std::shared_ptr<Model> model)
 
 	if (!previousAnimation.empty() &&
 		PlayAnimation(previousAnimation, true, 1.0f, true))
-		return;
+		return true;
 	SelectDefaultAnimation(true);
+	return true;
 }
 
 bool ModelRenderer::PlayAnimation(const std::wstring& clipName, bool loop,
@@ -120,25 +155,32 @@ InstanceID ModelRenderer::GetInstanceID() const
 
 void ModelRenderer::RenderInstancing(std::shared_ptr<class InstancingBuffer>& instancingBuffer)
 {
-	if (!model)
+	if (!model || !shader || !instancingBuffer || !Global::g_immediateContext)
 		return;
 
 	if (pass == 1 || pass == 3)
 	{
 		const auto transformSRV = model->GetAnimationTransformSRV();
-		if (transformSRV)
-			shader->GetSRV("TransformMap")->SetResource(transformSRV);
+		auto transformMap = shader->GetSRV("TransformMap");
+		if (!transformSRV || !transformMap || FAILED(transformMap->SetResource(transformSRV)))
+			return;
 	}
 
 	for (auto& mesh : model->GetMeshes())
 	{
-		if (mesh->material)
-			mesh->material->Update();
+		if (!mesh || !mesh->material || !mesh->vertexBuffer || !mesh->indexBuffer)
+			return;
+		if (!mesh->material->Update())
+			return;
 
-		shader->GetScalar("BoneIndex")->SetInt(mesh->boneIndex);
+		auto boneIndex = shader->GetScalar("BoneIndex");
+		if (!boneIndex)
+			return;
+		boneIndex->SetInt(mesh->boneIndex);
 		mesh->vertexBuffer->PushData();
 		mesh->indexBuffer->PushData();
-		instancingBuffer->PushData();
+		if (!instancingBuffer->PushData())
+			return;
 		shader->DrawIndexedInstanced(0, pass, mesh->indexBuffer->GetIndexCount(),
 			instancingBuffer->GetDataCount());
 	}
@@ -146,26 +188,31 @@ void ModelRenderer::RenderInstancing(std::shared_ptr<class InstancingBuffer>& in
 
 void ModelRenderer::Render()
 {
-	if (!model)
+	if (!model || !shader || !GetTransform() || !Global::g_immediateContext)
 		return;
 
 	if (pass == 1 || pass == 3)
 	{
 		const auto transformSRV = model->GetAnimationTransformSRV();
-		if (transformSRV)
-		{
-			shader->PushKeyframeData(keyframeDesc);
-			shader->GetSRV("TransformMap")->SetResource(transformSRV);
-		}
+		auto transformMap = shader->GetSRV("TransformMap");
+		if (!transformSRV || !transformMap || FAILED(transformMap->SetResource(transformSRV)) ||
+			!shader->PushKeyframeData(keyframeDesc))
+			return;
 	}
 
-	shader->PushTransformData(TransformDesc{GetTransform()->GetWorldMatrix()});
+	if (!shader->PushTransformData(TransformDesc{GetTransform()->GetWorldMatrix()}))
+		return;
 	for (auto& mesh : model->GetMeshes())
 	{
-		if (mesh->material)
-			mesh->material->Update();
+		if (!mesh || !mesh->material || !mesh->vertexBuffer || !mesh->indexBuffer)
+			return;
+		if (!mesh->material->Update())
+			return;
 
-		shader->GetScalar("BoneIndex")->SetInt(mesh->boneIndex);
+		auto boneIndex = shader->GetScalar("BoneIndex");
+		if (!boneIndex)
+			return;
+		boneIndex->SetInt(mesh->boneIndex);
 		const UINT stride = mesh->vertexBuffer->GetStride();
 		const UINT offset = mesh->vertexBuffer->GetOffset();
 		Global::g_immediateContext->IASetVertexBuffers(0, 1,

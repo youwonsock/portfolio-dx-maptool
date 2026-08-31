@@ -7,40 +7,47 @@
 #include "Transform.h"
 #include "Camera.h"
 
-void Scene::Init()
+bool Scene::Init()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->Init();
+	{
+		if (!gameObject || !gameObject->Init())
+		{
+			Release();
+			return false;
+		}
+	}
+	return true;
 }
 
 void Scene::BeginPlay()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->BeginPlay();
+		if (gameObject) gameObject->BeginPlay();
 }
 
 void Scene::FixedUpdate()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->FixedUpdate();
+		if (gameObject) gameObject->FixedUpdate();
 }
 
 void Scene::Update()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->Update();
+		if (gameObject) gameObject->Update();
 }
 
 void Scene::PostUpdate()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->PostUpdate();
+		if (gameObject) gameObject->PostUpdate();
 }
 
 void Scene::PreRender()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->PreRender();
+		if (gameObject) gameObject->PreRender();
 }
 
 void Scene::Render()
@@ -62,10 +69,14 @@ void Scene::Render(const RenderContext& context)
 	Camera* camera = context.cullingCamera;
 	if (!camera)
 		camera = CameraManager::GetInstance().GetMainCamera().get();
+	if (!camera)
+		return;
 	auto& frustum = camera->GetFrustum();
 
 	for (auto& gameObject : gameObjects)
 	{
+		if (!gameObject || !gameObject->GetTransform())
+			continue;
 		bool isDraw = true;
 
 		for (int j = 0; j < 6; ++j)
@@ -87,28 +98,37 @@ void Scene::Render(const RenderContext& context)
 void Scene::PostRender()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->PostRender();
+		if (gameObject) gameObject->PostRender();
 }
 
 void Scene::Release()
 {
 	for (auto& gameObject : gameObjects)
-		gameObject->Release();
+		if (gameObject) gameObject->Release();
 	gameObjects.clear();
 	lights.clear();
 }
 
-void Scene::Add(std::shared_ptr<GameObject> gameObject)
+bool Scene::Add(std::shared_ptr<GameObject> gameObject)
 {
-	gameObjects.insert(gameObject);
+	if (!gameObject)
+		return false;
+	const auto result = gameObjects.insert(gameObject);
+	if (!result.second)
+		return false;
 
 	if (gameObject->GetLight() != nullptr)
 		lights.insert(gameObject);
+	return true;
 }
 
 void Scene::Remove(std::shared_ptr<GameObject> gameObject)
 {
-	gameObjects.erase(gameObject);
+	if (!gameObject)
+		return;
+	const auto removed = gameObjects.erase(gameObject);
+	if (removed > 0)
+		gameObject->Release();
 
 	if (gameObject->GetLight() != nullptr)
 		lights.erase(gameObject);
@@ -116,6 +136,9 @@ void Scene::Remove(std::shared_ptr<GameObject> gameObject)
 
 void Scene::ClearScene()
 {
+	for (auto& gameObject : gameObjects)
+		if (gameObject)
+			gameObject->Release();
 	gameObjects.clear();
 	lights.clear();
 }
@@ -125,6 +148,8 @@ void Scene::RenderShadowMap(const RenderContext& context)
 	std::vector<std::shared_ptr<GameObject>> temp;
 	for (auto& gameObject : gameObjects)
 	{
+		if (!gameObject || !gameObject->GetTransform())
+			continue;
 		bool visible = true;
 		if (context.cullingCamera)
 		{

@@ -27,14 +27,15 @@ public:
 
 private:
 	UINT mainShaderPass = 0;
+	bool buildFailed = false;
 
 	// update
 	void FindDrawNode();
-	void UpdateVertexList(std::shared_ptr<SectionNode> pNode);
+	bool UpdateVertexList(std::shared_ptr<SectionNode> pNode);
 
 	// build tree
-	void BuildTree(std::shared_ptr<SectionNode> pNode);
-	void SetNeighborNode();
+	bool BuildTree(std::shared_ptr<SectionNode> pNode);
+	bool SetNeighborNode();
 	bool SubDivide(std::shared_ptr<SectionNode> pNode);
 	UINT CheckSize(UINT dwSize);
 	std::shared_ptr<SectionNode> CreateNode(std::shared_ptr<SectionNode> pParent, DWORD LT, DWORD RT, DWORD LB, DWORD RB);
@@ -43,7 +44,8 @@ public:
 	void UpdateVertex(std::vector<SHORT> updateNodeIdxList);
 	void SaveScene(std::wstring sceneFilePath);
 	std::vector<dx::MapObjectRecord> ExportObjects() const;
-	bool ImportObjects(const std::vector<dx::MapObjectRecord>& records);
+	bool ImportObjects(const std::vector<dx::MapObjectRecord>& records,
+		bool allowLegacy = false);
 
 	void SpawnObject(const Vector3& spawnPoint);
 	void ShowObjectUI();
@@ -51,10 +53,12 @@ public:
 	void ObjectPicking(Ray& ray);
 	void ShowObjectPickingUI();
 
-	void Init(std::shared_ptr<Terrain> owner);
+	bool Init(std::shared_ptr<Terrain> owner, bool allowLegacyModels = false);
+	void Release();
 	void Update();
 	void Render(const RenderContext& context = {});
 	void SetMainShaderPass(UINT pass) { mainShaderPass = pass; }
+	UINT GetMainShaderPass() const { return mainShaderPass; }
 
 	SpaceDivideTree();
 	~SpaceDivideTree();

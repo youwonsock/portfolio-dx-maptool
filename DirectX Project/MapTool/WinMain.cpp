@@ -19,12 +19,22 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 	LPWSTR* arguments = CommandLineToArgvW(GetCommandLineW(), &argumentCount);
 	for (int index = 1; arguments && index < argumentCount; ++index)
 	{
-		if (std::wstring_view(arguments[index]) == L"--asset-root" && index + 1 < argumentCount)
-			assetRoot = arguments[++index];
+		if (std::wstring_view(arguments[index]) == L"--asset-root")
+		{
+			assetRoot = index + 1 < argumentCount
+				? std::optional<std::filesystem::path>(arguments[++index])
+				: std::optional<std::filesystem::path>(std::filesystem::path{});
+		}
 	}
 	if (arguments)
 		LocalFree(arguments);
-	dx::AssetLocator::Instance().Initialize(executablePath, assetRoot);
+	if (!dx::AssetLocator::Instance().Init(executablePath, assetRoot))
+	{
+		const std::wstring message = L"Asset initialization failed: " +
+			Utils::StringToWString(dx::AssetLocator::Instance().LastError());
+		MessageBoxW(nullptr, message.c_str(), L"MapTool", MB_OK | MB_ICONERROR);
+		return 1;
+	}
 
 	EngineDesc gameDesc;
 	gameDesc.appName = L"MapTool";
@@ -35,9 +45,14 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLine
 
 	gameDesc.app = std::make_shared<MapTool>();
 
-	Engine game(gameDesc);
+	int exitCode = 1;
+	{
+		Engine game(gameDesc);
+		exitCode = game.GetExitCode();
+	}
+	dx::AssetLocator::Instance().Release();
 
 	_CrtDumpMemoryLeaks();
 
-	return game.GetExitCode();
+	return exitCode;
 };

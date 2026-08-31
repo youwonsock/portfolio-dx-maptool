@@ -1,10 +1,15 @@
 #include "pch.h"
 #include "ImGuiManager.h"
 
-void ImGuiManager::Init()
+bool ImGuiManager::Init()
 {
+	Release();
+	if (!Global::g_device || !Global::g_immediateContext || !Global::g_hWnd)
+		return false;
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
+	if (!ImGui::GetCurrentContext())
+		return false;
 	ImGuiIO& io = ImGui::GetIO(); (void)io;
 	io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;		// Enable Keyboard Controls
 
@@ -12,8 +17,18 @@ void ImGuiManager::Init()
 	ImGui::StyleColorsDark();
 
 	// Setup Platform/Renderer backends
-	ImGui_ImplWin32_Init(Global::g_hWnd);
-	ImGui_ImplDX11_Init(Global::g_device.Get(), Global::g_immediateContext.Get());
+	if (!ImGui_ImplWin32_Init(Global::g_hWnd))
+	{
+		ImGui::DestroyContext();
+		return false;
+	}
+	if (!ImGui_ImplDX11_Init(Global::g_device.Get(), Global::g_immediateContext.Get()))
+	{
+		ImGui_ImplWin32_Shutdown();
+		ImGui::DestroyContext();
+		return false;
+	}
+	return true;
 }
 
 void ImGuiManager::Update()

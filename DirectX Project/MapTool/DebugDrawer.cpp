@@ -1,22 +1,41 @@
 #include "pch.h"
 #include "DebugDrawer.h"
 
-DebugDrawer::DebugDrawer()
-	: shader(std::make_shared<Shader>(L"MapToolShader/DebugShader.fx"))
+DebugDrawer::DebugDrawer() = default;
+
+DebugDrawer::~DebugDrawer()
 {
+	Release();
 }
 
-DebugDrawer::~DebugDrawer() = default;
+bool DebugDrawer::Init()
+{
+	Release();
+	shader = ResourceManager::GetInstance().Load<Shader>(
+		L"DebugDrawerShader", L"Shader/MapToolShader/DebugShader.fx");
+	return shader != nullptr;
+}
+
+void DebugDrawer::Release()
+{
+	Clear();
+	shader.reset();
+}
 
 void DebugDrawer::AppendGeometry(const std::vector<PNCTVertex>& vertices,
 	const std::vector<UINT>& indices, D3D11_PRIMITIVE_TOPOLOGY topology)
 {
 	auto vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(vertices);
+	if (!vertexBuffer->Init(vertices))
+		return;
 	vertexBufferList.push_back(std::move(vertexBuffer));
 
 	auto indexBuffer = std::make_shared<IndexBuffer>();
-	indexBuffer->CreateIndexBuffer(indices);
+	if (!indexBuffer->Init(indices))
+	{
+		vertexBufferList.pop_back();
+		return;
+	}
 	indexBufferList.push_back(std::move(indexBuffer));
 	topologyList.push_back(topology);
 }
@@ -90,15 +109,23 @@ void DebugDrawer::Update()
 
 void DebugDrawer::Render()
 {
-	if (!shader || vertexBufferList.empty())
+	const auto camera = CameraManager::GetInstance().GetMainCamera();
+	if (!shader || vertexBufferList.empty() || !camera || !Global::g_immediateContext ||
+		vertexBufferList.size() != indexBufferList.size() ||
+		vertexBufferList.size() != topologyList.size())
 		return;
 
 	Matrix world = Matrix::Identity;
-	shader->GetMatrix("WorldD")->SetMatrix(reinterpret_cast<float*>(&world));
-	shader->GetMatrix("ViewD")->SetMatrix(
-		reinterpret_cast<float*>(&CameraManager::GetInstance().GetMainCamera()->viewMatrix));
-	shader->GetMatrix("ProjectionD")->SetMatrix(
-		reinterpret_cast<float*>(&CameraManager::GetInstance().GetMainCamera()->projectionMatrix));
+	auto worldVariable = shader->GetMatrix("WorldD");
+	auto viewVariable = shader->GetMatrix("ViewD");
+	auto projectionVariable = shader->GetMatrix("ProjectionD");
+	if (!worldVariable || !viewVariable || !projectionVariable)
+		return;
+	worldVariable->SetMatrix(reinterpret_cast<float*>(&world));
+	viewVariable->SetMatrix(
+		reinterpret_cast<float*>(&camera->viewMatrix));
+	projectionVariable->SetMatrix(
+		reinterpret_cast<float*>(&camera->projectionMatrix));
 
 	for (std::size_t index = 0; index < vertexBufferList.size(); ++index)
 	{

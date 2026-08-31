@@ -15,23 +15,27 @@ private:
 
 	std::wstring windowClassName = L"windowClass";
 protected:
-	HINSTANCE hInstance;					
-	HWND hWnd;								
-	DWORD dwWindowWidth;					
-	DWORD dwWindowHeight;							
+	HINSTANCE hInstance = nullptr;
+	HWND hWnd = nullptr;
+	DWORD dwWindowWidth = 0;
+	DWORD dwWindowHeight = 0;
 	bool minimized = false;
+	bool classRegistered = false;
+	HBRUSH backgroundBrush = nullptr;
 	ResizeCallback resizeCallback;
 private:
-	void SetRegisterClassWindow(HINSTANCE hInstance); 
-	void SetWindow(const WCHAR* title, DWORD width, DWORD height);
+	bool SetRegisterClassWindow(HINSTANCE hInstance);
+	bool SetWindow(const WCHAR* title, DWORD width, DWORD height);
 public:
 	virtual LRESULT MessageHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
-	void CreateClientWindow(HINSTANCE hInstance, const WCHAR* title, DWORD width = 800,
+	bool Init(HINSTANCE hInstance, const WCHAR* title, DWORD width = 800,
 		DWORD height = 600);
+	void Release();
 	void SetResizeCallback(ResizeCallback callback);
+	bool IsInitialized() const { return hWnd != nullptr; }
 	bool IsMinimized() const { return minimized; }
 public:
 	Window();
-	virtual ~Window() {};
+	virtual ~Window();
 };
 

@@ -7,13 +7,6 @@
 
 Shader::Shader() : ResourceBase(ResourceType::Shader)
 {
-	initialStateBlock = std::make_shared<StateBlock>();
-	{
-		Global::g_immediateContext->RSGetState(initialStateBlock->RSRasterizerState.GetAddressOf());
-		Global::g_immediateContext->OMGetBlendState(initialStateBlock->OMBlendState.GetAddressOf(), initialStateBlock->OMBlendFactor, &initialStateBlock->OMSampleMask);
-		Global::g_immediateContext->OMGetDepthStencilState(initialStateBlock->OMDepthStencilState.GetAddressOf(), &initialStateBlock->OMStencilRef);
-	}
-
 }
 
 Shader::Shader(std::wstring requestedFile) : ResourceBase(ResourceType::Shader)
@@ -22,21 +15,11 @@ Shader::Shader(std::wstring requestedFile) : ResourceBase(ResourceType::Shader)
 	if (!requested.is_absolute())
 		requested = dx::AssetLocator::Instance().Root() / L"Shader" / requested;
 	file = requested.lexically_normal().wstring();
-	path = file;
-
-	initialStateBlock = std::make_shared<StateBlock>();
-	{
-		Global::g_immediateContext->RSGetState(initialStateBlock->RSRasterizerState.GetAddressOf());
-		Global::g_immediateContext->OMGetBlendState(initialStateBlock->OMBlendState.GetAddressOf(), initialStateBlock->OMBlendFactor, &initialStateBlock->OMSampleMask);
-		Global::g_immediateContext->OMGetDepthStencilState(initialStateBlock->OMDepthStencilState.GetAddressOf(), &initialStateBlock->OMStencilRef);
-	}
-
-	CreateEffect();
 }
 
 Shader::~Shader()
 {
-	
+	Release();
 }
 
 std::wstring Shader::GetFile()
@@ -49,26 +32,43 @@ ComPtr<ID3DX11Effect> Shader::Effect()
 	return shaderDesc.effect; 
 }
 
-void Shader::CreateEffect()
+bool Shader::InitEffect()
 {
-	shaderDesc = ShaderManager::GetInstance().GetEffect(file);
+	if (!Global::g_immediateContext || !Global::g_device || file.empty())
+		return false;
+	techniques.clear();
+	initialStateBlock = std::make_shared<StateBlock>();
+	Global::g_immediateContext->RSGetState(initialStateBlock->RSRasterizerState.GetAddressOf());
+	Global::g_immediateContext->OMGetBlendState(initialStateBlock->OMBlendState.GetAddressOf(), initialStateBlock->OMBlendFactor, &initialStateBlock->OMSampleMask);
+	Global::g_immediateContext->OMGetDepthStencilState(initialStateBlock->OMDepthStencilState.GetAddressOf(), &initialStateBlock->OMStencilRef);
+	const auto loaded = ShaderManager::GetInstance().GetEffect(file);
+	if (!loaded)
+		return false;
+	shaderDesc = *loaded;
+	if (!shaderDesc.effect || !shaderDesc.blob)
+		return false;
 
-	shaderDesc.effect->GetDesc(&effectDesc);
+	if (FAILED(shaderDesc.effect->GetDesc(&effectDesc)))
+		return false;
 	for (UINT t = 0; t < effectDesc.Techniques; t++)
 	{
 		Technique technique;
 		technique.technique = shaderDesc.effect->GetTechniqueByIndex(t);
-		technique.technique->GetDesc(&technique.desc);
+		if (!technique.technique || FAILED(technique.technique->GetDesc(&technique.desc)))
+			return false;
 		technique.name = Utils::StringToWString(technique.desc.Name);
 
 		for (UINT p = 0; p < technique.desc.Passes; p++)
 		{
 			Pass pass;
 			pass.pass = technique.technique->GetPassByIndex(p);
-			pass.pass->GetDesc(&pass.desc);
+			if (!pass.pass || FAILED(pass.pass->GetDesc(&pass.desc)) ||
+				FAILED(pass.pass->GetVertexShaderDesc(&pass.passVsDesc)) ||
+				!pass.passVsDesc.pShaderVariable)
+				return false;
 			pass.name = Utils::StringToWString(pass.desc.Name);
-			pass.pass->GetVertexShaderDesc(&pass.passVsDesc);
-			pass.passVsDesc.pShaderVariable->GetShaderDesc(pass.passVsDesc.ShaderIndex, &pass.effectVsDesc);
+			if (FAILED(pass.passVsDesc.pShaderVariable->GetShaderDesc(pass.passVsDesc.ShaderIndex, &pass.effectVsDesc)))
+				return false;
 
 			for (UINT s = 0; s < pass.effectVsDesc.NumInputSignatureEntries; s++)
 			{
@@ -77,12 +77,14 @@ void Shader::CreateEffect()
 				HRESULT hr = pass.passVsDesc.pShaderVariable->GetInputSignatureElementDesc(pass.passVsDesc.ShaderIndex, s, &desc);
 				
 				if (FAILED(hr))
-					Utils::ShowErrorMessage(hr);
+					return false;
 
 				pass.signatureDescs.push_back(desc);
 			}
 
 			pass.inputLayout = CreateInputLayout(shaderDesc.blob, &pass.effectVsDesc, pass.signatureDescs);
+			if (!pass.inputLayout && !pass.signatureDescs.empty())
+				return false;
 			pass.stateBlock = initialStateBlock;
 
 			technique.passes.push_back(pass);
@@ -108,15 +110,82 @@ void Shader::CreateEffect()
 		D3DX11_EFFECT_VARIABLE_DESC vDesc;
 		effectVariable->GetDesc(&vDesc);
 	}
+
+	auto initGlobal = [&]() -> bool
+	{
+		globalEffectBuffer = GetConstantBuffer("GlobalBuffer");
+		if (!globalEffectBuffer || !globalEffectBuffer->IsValid()) { globalEffectBuffer.Reset(); return true; }
+		globalBuffer = std::make_shared<ConstantBuffer<GlobalDesc>>(Global::g_device, Global::g_immediateContext);
+		return globalBuffer->Init();
+	};
+	auto initTransform = [&]() -> bool
+	{
+		transformEffectBuffer = GetConstantBuffer("TransformBuffer");
+		if (!transformEffectBuffer || !transformEffectBuffer->IsValid()) { transformEffectBuffer.Reset(); return true; }
+		transformBuffer = std::make_shared<ConstantBuffer<TransformDesc>>(Global::g_device, Global::g_immediateContext);
+		return transformBuffer->Init();
+	};
+	auto initLight = [&]() -> bool
+	{
+		lightEffectBuffer = GetConstantBuffer("LightBuffer");
+		if (!lightEffectBuffer || !lightEffectBuffer->IsValid()) { lightEffectBuffer.Reset(); return true; }
+		lightBuffer = std::make_shared<ConstantBuffer<LightDesc>>(Global::g_device, Global::g_immediateContext);
+		return lightBuffer->Init();
+	};
+	auto initMaterial = [&]() -> bool
+	{
+		materialEffectBuffer = GetConstantBuffer("MaterialBuffer");
+		if (!materialEffectBuffer || !materialEffectBuffer->IsValid()) { materialEffectBuffer.Reset(); return true; }
+		materialBuffer = std::make_shared<ConstantBuffer<MaterialDesc>>(Global::g_device, Global::g_immediateContext);
+		return materialBuffer->Init();
+	};
+	auto initBone = [&]() -> bool
+	{
+		boneEffectBuffer = GetConstantBuffer("BoneBuffer");
+		if (!boneEffectBuffer || !boneEffectBuffer->IsValid()) { boneEffectBuffer.Reset(); return true; }
+		boneBuffer = std::make_shared<ConstantBuffer<BoneDesc>>(Global::g_device, Global::g_immediateContext);
+		return boneBuffer->Init();
+	};
+	auto initKeyframe = [&]() -> bool
+	{
+		keyframeEffectBuffer = GetConstantBuffer("KeyframeBuffer");
+		if (!keyframeEffectBuffer || !keyframeEffectBuffer->IsValid()) { keyframeEffectBuffer.Reset(); return true; }
+		keyframeBuffer = std::make_shared<ConstantBuffer<KeyframeDesc>>(Global::g_device, Global::g_immediateContext);
+		return keyframeBuffer->Init();
+	};
+	auto initInstancedKeyframe = [&]() -> bool
+	{
+		instancedKeyframeEffectBuffer = GetConstantBuffer("InstancedKeyframeBuffer");
+		if (!instancedKeyframeEffectBuffer || !instancedKeyframeEffectBuffer->IsValid()) { instancedKeyframeEffectBuffer.Reset(); return true; }
+		instancedKeyframeBuffer = std::make_shared<ConstantBuffer<InstancedKeyFrameDesc>>(Global::g_device, Global::g_immediateContext);
+		return instancedKeyframeBuffer->Init();
+	};
+	auto initShadow = [&]() -> bool
+	{
+		shadowEffectBuffer = GetConstantBuffer("ShadowBuffer");
+		if (!shadowEffectBuffer || !shadowEffectBuffer->IsValid()) { shadowEffectBuffer.Reset(); return true; }
+		shadowBuffer = std::make_shared<ConstantBuffer<ShadowDesc>>(Global::g_device, Global::g_immediateContext);
+		return shadowBuffer->Init();
+	};
+	if (!initGlobal() || !initTransform() || !initLight() || !initMaterial() ||
+		!initBone() || !initKeyframe() || !initInstancedKeyframe() || !initShadow())
+	{
+		Release();
+		return false;
+	}
+	return true;
 }
 
 ComPtr<ID3D11InputLayout> Shader::CreateInputLayout(ComPtr<ID3DBlob> fxBlob, D3DX11_EFFECT_SHADER_DESC* effectVsDesc, std::vector<D3D11_SIGNATURE_PARAMETER_DESC>& params)
 {
+	if (!fxBlob || !effectVsDesc || !effectVsDesc->pBytecode || effectVsDesc->BytecodeLength == 0 || !Global::g_device)
+		return nullptr;
+
 	std::vector<D3D11_INPUT_ELEMENT_DESC> inputLayoutDesc;
 
 	for (D3D11_SIGNATURE_PARAMETER_DESC& paramDesc : params)
 	{
-		D3D11_INPUT_ELEMENT_DESC elementDesc;
+		D3D11_INPUT_ELEMENT_DESC elementDesc{};
 		elementDesc.SemanticName = paramDesc.SemanticName;
 		elementDesc.SemanticIndex = paramDesc.SemanticIndex;
 		elementDesc.InputSlot = 0;
@@ -182,8 +251,7 @@ ComPtr<ID3D11InputLayout> Shader::CreateInputLayout(ComPtr<ID3DBlob> fxBlob, D3D
 	}
 
 	const void* code = effectVsDesc->pBytecode;
-	UINT codeSize = effectVsDesc->BytecodeLength;
-
+	const UINT codeSize = effectVsDesc->BytecodeLength;
 	if (inputLayoutDesc.size() > 0)
 	{
 		ComPtr<ID3D11InputLayout> inputLayout;
@@ -198,7 +266,10 @@ ComPtr<ID3D11InputLayout> Shader::CreateInputLayout(ComPtr<ID3DBlob> fxBlob, D3D
 		);
 
 		if (FAILED(hr))
+		{
 			Utils::ShowErrorMessage(hr);
+			return nullptr;
+		}
 
 		return inputLayout;
 	}
@@ -233,209 +304,230 @@ void Shader::Dispatch(UINT technique, UINT pass, UINT x, UINT y, UINT z)
 
 ComPtr<ID3DX11EffectVariable> Shader::GetVariable(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str());
+	if (!shaderDesc.effect)
+		return nullptr;
+	auto variable = shaderDesc.effect->GetVariableByName(name.c_str());
+	return variable && variable->IsValid() ? variable : nullptr;
 }
 
 ComPtr<ID3DX11EffectScalarVariable> Shader::GetScalar(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsScalar();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsScalar() : nullptr;
 }
 
 ComPtr<ID3DX11EffectVectorVariable> Shader::GetVector(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsVector();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsVector() : nullptr;
 }
 
 ComPtr<ID3DX11EffectMatrixVariable> Shader::GetMatrix(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsMatrix();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsMatrix() : nullptr;
 }
 
 ComPtr<ID3DX11EffectStringVariable> Shader::GetString(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsString();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsString() : nullptr;
 }
 
 ComPtr<ID3DX11EffectShaderResourceVariable> Shader::GetSRV(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsShaderResource();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsShaderResource() : nullptr;
 }
 
 ComPtr<ID3DX11EffectRenderTargetViewVariable> Shader::GetRTV(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsRenderTargetView();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsRenderTargetView() : nullptr;
 }
 
 ComPtr<ID3DX11EffectDepthStencilViewVariable> Shader::GetDSV(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsDepthStencilView();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsDepthStencilView() : nullptr;
 }
 
 ComPtr<ID3DX11EffectConstantBuffer> Shader::GetConstantBuffer(std::string name)
 {
-	return shaderDesc.effect->GetConstantBufferByName(name.c_str());
+	if (!shaderDesc.effect)
+		return nullptr;
+	auto buffer = shaderDesc.effect->GetConstantBufferByName(name.c_str());
+	return buffer && buffer->IsValid() ? buffer : nullptr;
 }
 
 ComPtr<ID3DX11EffectShaderVariable> Shader::GetShader(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsShader();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsShader() : nullptr;
 }
 
 ComPtr<ID3DX11EffectBlendVariable> Shader::GetBlend(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsBlend();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsBlend() : nullptr;
 }
 
 ComPtr<ID3DX11EffectDepthStencilVariable> Shader::GetDepthStencil(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsDepthStencil();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsDepthStencil() : nullptr;
 }
 
 ComPtr<ID3DX11EffectRasterizerVariable> Shader::GetRasterizer(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsRasterizer();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsRasterizer() : nullptr;
 }
 
 ComPtr<ID3DX11EffectSamplerVariable> Shader::GetSampler(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsSampler();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsSampler() : nullptr;
 }
 
 ComPtr<ID3DX11EffectUnorderedAccessViewVariable> Shader::GetUAV(std::string name)
 {
-	return shaderDesc.effect->GetVariableByName(name.c_str())->AsUnorderedAccessView();
+	auto variable = GetVariable(name);
+	return variable ? variable->AsUnorderedAccessView() : nullptr;
 }
 
 bool Shader::Load(const std::wstring& path)
 {
+	if (path.empty())
+		return false;
+	Release();
+	file = path;
+	if (!InitEffect())
+	{
+		Release();
+		return false;
+	}
 	this->path = path;
-	this->file = path;
-
-	CreateEffect();
-
 	return true;
 }
 
-void Shader::PushGlobalData(const Matrix& view, const Matrix& projection)
+void Shader::Release()
 {
-	if (globalEffectBuffer == nullptr)
-	{
-		globalBuffer = std::make_shared<ConstantBuffer<GlobalDesc>>(Global::g_device, Global::g_immediateContext);
-		globalBuffer->Create();
-		globalEffectBuffer = GetConstantBuffer("GlobalBuffer");
-	}
+	if (globalBuffer) globalBuffer->Release();
+	if (transformBuffer) transformBuffer->Release();
+	if (lightBuffer) lightBuffer->Release();
+	if (materialBuffer) materialBuffer->Release();
+	if (boneBuffer) boneBuffer->Release();
+	if (keyframeBuffer) keyframeBuffer->Release();
+	if (instancedKeyframeBuffer) instancedKeyframeBuffer->Release();
+	if (shadowBuffer) shadowBuffer->Release();
+	globalBuffer.reset(); transformBuffer.reset(); lightBuffer.reset(); materialBuffer.reset();
+	boneBuffer.reset(); keyframeBuffer.reset(); instancedKeyframeBuffer.reset(); shadowBuffer.reset();
+	globalEffectBuffer.Reset(); transformEffectBuffer.Reset(); lightEffectBuffer.Reset();
+	materialEffectBuffer.Reset(); boneEffectBuffer.Reset(); keyframeEffectBuffer.Reset();
+	instancedKeyframeEffectBuffer.Reset(); shadowEffectBuffer.Reset();
+	techniques.clear();
+	shaderDesc = {};
+	initialStateBlock.reset();
+	effectDesc = {};
+}
+
+bool Shader::PushGlobalData(const Matrix& view, const Matrix& projection)
+{
+	if (!globalBuffer || !globalEffectBuffer)
+		return false;
 
 	globalDesc.View = view;
 	globalDesc.Projection = projection;
 	globalDesc.VirwProjection = view * projection;
 	globalDesc.ViewInverse = view.Invert();
 
-	globalBuffer->CopyData(globalDesc);
-	globalEffectBuffer->SetConstantBuffer(globalBuffer->GetConstantBuffer().Get());
+	if (!globalBuffer->CopyData(globalDesc))
+		return false;
+	return SUCCEEDED(globalEffectBuffer->SetConstantBuffer(globalBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushTransformData(const TransformDesc& desc)
+bool Shader::PushTransformData(const TransformDesc& desc)
 {
-	if (transformEffectBuffer == nullptr)
-	{
-		transformBuffer = std::make_shared<ConstantBuffer<TransformDesc>>(Global::g_device, Global::g_immediateContext);
-		transformBuffer->Create();
-		transformEffectBuffer = GetConstantBuffer("TransformBuffer");
-	}
+	if (!transformBuffer || !transformEffectBuffer)
+		return false;
 
 	transformDesc = desc;
 
-	transformBuffer->CopyData(desc);
-	transformEffectBuffer->SetConstantBuffer(transformBuffer->GetConstantBuffer().Get());
+	if (!transformBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(transformEffectBuffer->SetConstantBuffer(transformBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushLightData(const LightDesc& desc)
+bool Shader::PushLightData(const LightDesc& desc)
 {
-	if (lightEffectBuffer == nullptr)
-	{
-		lightBuffer = std::make_shared<ConstantBuffer<LightDesc>>(Global::g_device, Global::g_immediateContext);
-		lightBuffer->Create();
-		lightEffectBuffer = GetConstantBuffer("LightBuffer");
-	}
+	if (!lightBuffer || !lightEffectBuffer)
+		return false;
 
 	lightDesc = desc;
 
-	lightBuffer->CopyData(desc);
-	lightEffectBuffer->SetConstantBuffer(lightBuffer->GetConstantBuffer().Get());
+	if (!lightBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(lightEffectBuffer->SetConstantBuffer(lightBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushMaterialData(const MaterialDesc& desc)
+bool Shader::PushMaterialData(const MaterialDesc& desc)
 {
-	if (materialEffectBuffer == nullptr)
-	{
-		materialBuffer = std::make_shared<ConstantBuffer<MaterialDesc>>(Global::g_device, Global::g_immediateContext);
-		materialBuffer->Create();
-		materialEffectBuffer = GetConstantBuffer("MaterialBuffer");
-	}
+	if (!materialBuffer || !materialEffectBuffer)
+		return false;
 
 	materialDesc = desc;
 
-	materialBuffer->CopyData(desc);
-	materialEffectBuffer->SetConstantBuffer(materialBuffer->GetConstantBuffer().Get());
+	if (!materialBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(materialEffectBuffer->SetConstantBuffer(materialBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushBoneData(const BoneDesc& desc)
+bool Shader::PushBoneData(const BoneDesc& desc)
 {
-	if (boneEffectBuffer == nullptr)
-	{
-		boneBuffer = std::make_shared<ConstantBuffer<BoneDesc>>(Global::g_device, Global::g_immediateContext);
-		boneBuffer->Create();
-		boneEffectBuffer = GetConstantBuffer("BoneBuffer");
-	}
+	if (!boneBuffer || !boneEffectBuffer)
+		return false;
 
 	boneDesc = desc;
 
-	boneBuffer->CopyData(desc);
-	boneEffectBuffer->SetConstantBuffer(boneBuffer->GetConstantBuffer().Get());
+	if (!boneBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(boneEffectBuffer->SetConstantBuffer(boneBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushKeyframeData(const KeyframeDesc& desc)
+bool Shader::PushKeyframeData(const KeyframeDesc& desc)
 {
-	if (keyframeEffectBuffer == nullptr)
-	{
-		keyframeBuffer = std::make_shared<ConstantBuffer<KeyframeDesc>>(Global::g_device, Global::g_immediateContext);
-		keyframeBuffer->Create();
-		keyframeEffectBuffer = GetConstantBuffer("KeyframeBuffer");
-	}
+	if (!keyframeBuffer || !keyframeEffectBuffer)
+		return false;
 
 	keyframeDesc = desc;
 
-	keyframeBuffer->CopyData(desc);
-	keyframeEffectBuffer->SetConstantBuffer(keyframeBuffer->GetConstantBuffer().Get());
+	if (!keyframeBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(keyframeEffectBuffer->SetConstantBuffer(keyframeBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc)
+bool Shader::PushInstancedKeyFrameData(const InstancedKeyFrameDesc& desc)
 {
-	if (instancedKeyframeEffectBuffer == nullptr)
-	{
-		instancedKeyframeBuffer = std::make_shared<ConstantBuffer<InstancedKeyFrameDesc>>(Global::g_device, Global::g_immediateContext);
-		instancedKeyframeBuffer->Create();
-		instancedKeyframeEffectBuffer = GetConstantBuffer("InstancedKeyframeBuffer");
-	}
+	if (!instancedKeyframeBuffer || !instancedKeyframeEffectBuffer)
+		return false;
 
 	instancedKeyframeDesc = desc;
 
-	instancedKeyframeBuffer->CopyData(desc);
-	instancedKeyframeEffectBuffer->SetConstantBuffer(instancedKeyframeBuffer->GetConstantBuffer().Get());
+	if (!instancedKeyframeBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(instancedKeyframeEffectBuffer->SetConstantBuffer(instancedKeyframeBuffer->GetConstantBuffer().Get()));
 }
 
-void Shader::PushShadowData(const ShadowDesc& desc)
+bool Shader::PushShadowData(const ShadowDesc& desc)
 {
-	if (shadowEffectBuffer == nullptr)
-	{
-		shadowBuffer = std::make_shared<ConstantBuffer<ShadowDesc>>(Global::g_device, Global::g_immediateContext);
-		shadowBuffer->Create();
-		shadowEffectBuffer = GetConstantBuffer("ShadowBuffer");
-	}
+	if (!shadowBuffer || !shadowEffectBuffer)
+		return false;
 
 	shadowDesc = desc;
 
-	shadowBuffer->CopyData(desc);
-	shadowEffectBuffer->SetConstantBuffer(shadowBuffer->GetConstantBuffer().Get());
+	if (!shadowBuffer->CopyData(desc))
+		return false;
+	return SUCCEEDED(shadowEffectBuffer->SetConstantBuffer(shadowBuffer->GetConstantBuffer().Get()));
 }
 

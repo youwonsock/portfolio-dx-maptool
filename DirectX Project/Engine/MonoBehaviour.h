@@ -11,7 +11,7 @@ public:
 	MonoBehaviour();
 	virtual ~MonoBehaviour();
 
-	virtual void Init()			override;
+	virtual bool Init()			override;
 	virtual void BeginPlay()	override;
 	virtual void FixedUpdate()	override;
 	virtual void Update()		override;

@@ -3,6 +3,7 @@
 
 #include "ResourceHeader.h"
 #include "PipeLineHeaders.h"
+#include "ShaderManager.h"
 
 #include <filesystem>
 
@@ -43,37 +44,36 @@ std::wstring ResourceManager::ResolveResourcePath(const std::wstring& path, bool
 	return candidate.lexically_normal().wstring();
 }
 
-void ResourceManager::CreateDefaultMesh()
+bool ResourceManager::InitDefaultResources()
 {
 	std::shared_ptr<Mesh> mesh1 = std::make_shared<Mesh>();
-	mesh1->CreateCube();
-	Add(L"Cube", mesh1);
+	if (!mesh1->CreateCube() || !Add(L"Cube", mesh1))
+		return false;
 
 	std::shared_ptr<Mesh> mesh2 = std::make_shared<Mesh>();
-	mesh2->CreateRactangle();
-	Add(L"Quad", mesh2);
+	if (!mesh2->CreateRactangle() || !Add(L"Quad", mesh2))
+		return false;
 
 	std::shared_ptr<Mesh> mesh3 = std::make_shared<Mesh>();
-	mesh3->CreateSphere();
-	Add(L"Sphere", mesh3);
-
-
-	// make default Texture;
-	std::shared_ptr<Texture> texture = std::make_shared<Texture>();
-	texture->Load(ResolveResourcePath(L"Textures/Default.png", true));
-	Add(L"Default", texture);
+	if (!mesh3->CreateSphere() || !Add(L"Sphere", mesh3))
+		return false;
+	return true;
 }
 
-void ResourceManager::Init()
+bool ResourceManager::Init()
 {
+	Release();
+	// Shader effects are device-owned.  A second engine lifetime must never
+	// reuse an effect compiled against the previous D3D device.
+	ShaderManager::GetInstance().Release();
 	if (dx::AssetLocator::Instance().Root().empty())
+		return false;
+	if (!InitDefaultResources())
 	{
-		wchar_t executablePath[32768]{};
-		const DWORD length = GetModuleFileNameW(nullptr, executablePath, static_cast<DWORD>(std::size(executablePath)));
-		if (length > 0 && length < std::size(executablePath))
-			dx::AssetLocator::Instance().Initialize(std::filesystem::path(executablePath));
+		Release();
+		return false;
 	}
-	CreateDefaultMesh();
+	return true;
 }
 
 void ResourceManager::Release()

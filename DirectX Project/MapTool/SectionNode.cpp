@@ -3,6 +3,8 @@
 
 void SectionNode::SetBoundingBox()
 {
+	if (vertices.empty())
+		return;
     Vector3 min = Vector3::Zero;
     Vector3 max = Vector3::Zero;
 
@@ -25,10 +27,11 @@ void SectionNode::SetBoundingBox()
 
 void SectionNode::Release()
 {
-    for (int i = 0; i < childNodeList.size(); ++i)
+    for (auto& child : childNodeList)
     {
-        childNodeList[i]->Release();
-        childNodeList[i].reset();
+		if (child)
+			child->Release();
+		child.reset();
     }
 
     childNodeList.clear();
@@ -46,14 +49,12 @@ Vector2 SectionNode::GetHeight()
     vHeight.x = -99999999.0f;
     vHeight.y = 99999999.0f;
 
-    int size = sqrt(vertices.size());
-
-    for (int i = 0; i < vertices.size(); ++i)
+    for (const auto& vertex : vertices)
     {
-		if (vertices[i].position.y > vHeight.x)
-			vHeight.x = vertices[i].position.y;
-		if (vertices[i].position.y < vHeight.y)
-			vHeight.y = vertices[i].position.y;
+		if (vertex.position.y > vHeight.x)
+			vHeight.x = vertex.position.y;
+		if (vertex.position.y < vHeight.y)
+			vHeight.y = vertex.position.y;
     }
 
     return vHeight;
@@ -61,7 +62,9 @@ Vector2 SectionNode::GetHeight()
 
 void SectionNode::Render(UINT shaderPass)
 {
-	if (vertexBuffer == nullptr || indexBuffer == nullptr || shader == nullptr)
+	if (vertexBuffer == nullptr || indexBuffer == nullptr || shader == nullptr ||
+		!Global::g_immediateContext || !vertexBuffer->GetVertexBuffer() ||
+		!indexBuffer->GetIndexBuffer())
 		return;
 
 	UINT stride = vertexBuffer->GetStride();
@@ -75,16 +78,20 @@ void SectionNode::Render(UINT shaderPass)
 	shader->DrawIndexed(0, shaderPass, indexBuffer->GetIndexCount());
 }
 
-void SectionNode::SetVertexBuffer()
+bool SectionNode::InitVertexBuffer()
 {
+	if (vertices.empty())
+		return false;
 	vertexBuffer = std::make_shared<VertexBuffer>();
-	vertexBuffer->CreateVertexBuffer(vertices, 0, true,false);
+	return vertexBuffer->Init(vertices, 0, true,false);
 }
 
-void SectionNode::UpdateVertexBuffer()
+bool SectionNode::UpdateVertexBuffer()
 {
+	if (!vertexBuffer)
+		return false;
     SetBoundingBox();
-	vertexBuffer->UpdateVertexBuffer(vertices);
+	return vertexBuffer->Update(vertices);
 }
 
 SectionNode::SectionNode()

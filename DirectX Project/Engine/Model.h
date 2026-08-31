@@ -24,9 +24,8 @@ private:
 	std::shared_ptr<Cube> defaultBoundingBox = nullptr;
 	Microsoft::WRL::ComPtr<ID3D11Texture2D> animationTexture;
 	Microsoft::WRL::ComPtr<ID3D11ShaderResourceView> animationTextureSRV;
-	bool animationTextureAttempted = false;
 private:
-	void BindCacheInfo();
+	bool BindCacheInfo();
 	bool CreateAnimationTexture();
 
 public:
@@ -43,22 +42,22 @@ public:
 
 	UINT GetMaterialCount() { return static_cast<UINT>(materials.size()); }
 	std::vector<std::shared_ptr<Material>>& GetMaterials() { return materials; }
-	std::shared_ptr<Material> GetMaterialByIndex(UINT index) { return materials[index]; }
+	std::shared_ptr<Material> GetMaterialByIndex(UINT index) { return index < materials.size() ? materials[index] : nullptr; }
 	std::shared_ptr<Material> GetMaterialByName(const std::wstring& name);
 
 	UINT GetMeshCount() { return static_cast<UINT>(meshes.size()); }
 	std::vector<std::shared_ptr<ModelMesh>>& GetMeshes() { return meshes; }
-	std::shared_ptr<ModelMesh> GetMeshByIndex(UINT index) { return meshes[index]; }
+	std::shared_ptr<ModelMesh> GetMeshByIndex(UINT index) { return index < meshes.size() ? meshes[index] : nullptr; }
 	std::shared_ptr<ModelMesh> GetMeshByName(const std::wstring& name);
 
 	UINT GetBoneCount() { return static_cast<UINT>(bones.size()); }
 	std::vector<std::shared_ptr<ModelBone>>& GetBones() { return bones; }
-	std::shared_ptr<ModelBone> GetBoneByIndex(UINT index) { return (index < 0 || index >= bones.size() ? nullptr : bones[index]); }
+	std::shared_ptr<ModelBone> GetBoneByIndex(UINT index) { return index < bones.size() ? bones[index] : nullptr; }
 	std::shared_ptr<ModelBone> GetBoneByName(const std::wstring& name);
 
-	UINT GetAnimationCount() { return animations.size(); }
+	UINT GetAnimationCount() { return static_cast<UINT>(animations.size()); }
 	std::vector<std::shared_ptr<ModelAnimation>>& GetAnimations() { return animations; }
-	std::shared_ptr<ModelAnimation> GetAnimationByIndex(UINT index) { return (index < 0 || index >= animations.size()) ? nullptr : animations[index]; }
+	std::shared_ptr<ModelAnimation> GetAnimationByIndex(UINT index) { return index < animations.size() ? animations[index] : nullptr; }
 	std::shared_ptr<ModelAnimation> GetAnimationByName(const std::wstring& name);
 	ID3D11ShaderResourceView* GetAnimationTransformSRV();
 
@@ -66,4 +65,8 @@ public:
 
 	// ResourceBase override
 	virtual bool Load(const std::wstring& path) override;
+	// Legacy scene files may still reference the pre-manifest <model>.mesh
+	// bundle. Keep that path explicit so normal model loads never silently
+	// fall back to it.
+	bool LoadLegacy(const std::wstring& path);
 };

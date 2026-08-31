@@ -21,6 +21,17 @@ class Engine
 private:
 	bool vSync = false;
 	int exitCode = 0;
+	bool windowInitialized = false;
+	bool graphicsInitialized = false;
+	bool timeInitialized = false;
+	bool inputInitialized = false;
+	bool resourcesInitialized = false;
+	bool imguiInitialized = false;
+	bool instancingInitialized = false;
+	bool appInitialized = false;
+	bool sceneInitialized = false;
+	bool cameraInitialized = false;
+	bool released = false;
 	dx::FixedStepScheduler fixedStepScheduler;
 	std::shared_ptr<IExecute> app = nullptr;
 
@@ -39,10 +50,10 @@ public:
 	// constructor
 	Engine() {};				// use define GAME_RUN : mean use [inheritance(is-a)]
 	Engine(EngineDesc& desc);	// if use this constructor : mean use [composition(has-a)]
-	~Engine() {};
+	~Engine() { EngineRelease(); }
 
 	// override these functions in child class
-	virtual void Init()			{};
+	virtual bool Init()			{ return true; };
 
 	virtual void FixedUpdate()	{};
 	virtual void Update()		{};
@@ -62,7 +73,7 @@ public:
 #define GAME_RUN(str, width, height) int APIENTRY wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow)\
 {\
 	Sample sample;\
-	sample.window->CreateClientWindow(hInstance, L#str, width, height); \
+	if (!sample.window->Init(hInstance, L#str, width, height)) return 1; \
 	sample.Run();\
-	return 0; };\
+	return sample.GetExitCode(); };\
 

@@ -14,6 +14,8 @@ class DebugDrawer
 public:
 	DebugDrawer();
 	~DebugDrawer();
+	bool Init();
+	void Release();
 
 	void DrawLine(Vector3 start, Vector3 end, Color color);
 	void DrawBox(Cube box, Color color);

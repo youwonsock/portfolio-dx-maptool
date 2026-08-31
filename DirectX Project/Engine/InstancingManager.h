@@ -23,25 +23,25 @@ private:
 	friend class Singleton<InstancingManager>;
 	InstancingManager() {};
 
-	std::map<InstanceID, std::shared_ptr<InstancingBuffer>> buffers;
+	std::shared_ptr<InstancingBuffer> sharedBuffer;
 
 	bool renderShadow = false;
 	InstancingFrameStats workingStats;
 	InstancingFrameStats lastMainStats;
 	InstancingFrameStats lastShadowStats;
 public:
+	bool Init();
+	void Release();
 
 
 private:
 	void RenderMeshRenderer(std::vector<std::shared_ptr<GameObject>>& gameObjects);
 	void RenderModelRenderer(std::vector<std::shared_ptr<GameObject>>& gameObjects);
 
-	void AddData(InstanceID instanceID, InstancingData& data);
 
 public:
 	void Render(std::vector<std::shared_ptr<GameObject>>& gameObjects, bool renderShadow = false);
 	void ClearData();
-	void ClearBuffer();
 	const InstancingFrameStats& GetLastMainStats() const { return lastMainStats; }
 	const InstancingFrameStats& GetLastShadowStats() const { return lastShadowStats; }
 };

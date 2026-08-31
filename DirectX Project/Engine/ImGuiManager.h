@@ -9,7 +9,7 @@ private:
 	ImGuiManager() {};
 
 public:
-	void Init();
+	bool Init();
 	void Update();
 	void Render();
 

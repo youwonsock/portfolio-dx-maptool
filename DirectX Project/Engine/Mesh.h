@@ -19,16 +19,16 @@ private:
 	std::shared_ptr<IndexBuffer> indexBuffer;
 
 private:
-	void CreateBuffers();
+	bool InitBuffers();
 
 public:
 	Mesh();
 	~Mesh();
 
-	virtual void CreateRactangle();
-	virtual void CreateCube();
-	virtual void CreateSphere();
-	virtual void CreateGrid(UINT sizeX, UINT sizeY);
+	virtual bool CreateRactangle();
+	virtual bool CreateCube();
+	virtual bool CreateSphere();
+	virtual bool CreateGrid(UINT sizeX, UINT sizeY);
 	
 	virtual void SetVertexBuffer(std::shared_ptr<VertexBuffer> vertexBuffer);
 	virtual std::shared_ptr<VertexBuffer> GetVertexBuffer() const;

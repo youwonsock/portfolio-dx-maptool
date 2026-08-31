@@ -38,21 +38,55 @@ std::wstring ElementText(tinyxml2::XMLElement* parent, const char* name)
 	return {};
 }
 
-void ReadColor(tinyxml2::XMLElement* parent, const char* name, Color& color)
+bool ReadColor(tinyxml2::XMLElement* parent, const char* name, Color& color)
 {
 	if (auto* element = parent ? parent->FirstChildElement(name) : nullptr)
 	{
-		color.x = element->FloatAttribute("R", color.x);
-		color.y = element->FloatAttribute("G", color.y);
-		color.z = element->FloatAttribute("B", color.z);
-		color.w = element->FloatAttribute("A", color.w);
+		float values[4] = {color.x, color.y, color.z, color.w};
+		const char* attributes[4] = {"R", "G", "B", "A"};
+		for (int index = 0; index < 4; ++index)
+		{
+			if (element->Attribute(attributes[index]))
+			{
+				if (element->QueryFloatAttribute(attributes[index], &values[index]) != tinyxml2::XML_SUCCESS ||
+					!std::isfinite(values[index]))
+					return false;
+			}
+		}
+		color = Color(values[0], values[1], values[2], values[3]);
 	}
+	return true;
 }
 
 bool IsAssetDescriptorPath(const std::filesystem::path& path)
 {
 	const auto filename = path.filename().wstring();
 	return filename.size() >= 10 && filename.ends_with(L".asset.xml");
+}
+
+bool IsFinite(const Matrix& value)
+{
+	const float* elements = reinterpret_cast<const float*>(&value);
+	for (int index = 0; index < 16; ++index)
+		if (!std::isfinite(elements[index]))
+			return false;
+	return true;
+}
+
+bool IsFinite(const Vector2& value)
+{
+	return std::isfinite(value.x) && std::isfinite(value.y);
+}
+
+bool IsFinite(const Vector3& value)
+{
+	return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+}
+
+bool IsFinite(const Vector4& value)
+{
+	return std::isfinite(value.x) && std::isfinite(value.y) &&
+		std::isfinite(value.z) && std::isfinite(value.w);
 }
 }
 
@@ -62,25 +96,29 @@ Model::Model() : ResourceBase(ResourceType::Model)
 
 Model::~Model() = default;
 
-void Model::BindCacheInfo()
+bool Model::BindCacheInfo()
 {
 	for (const auto& mesh : meshes)
 	{
 		mesh->material = GetMaterialByName(mesh->materialName);
 		if (!mesh->material)
 		{
-			auto fallback = std::make_shared<Material>();
-			fallback->SetName(mesh->materialName.empty() ? L"DefaultMaterial" : mesh->materialName);
-			materials.push_back(fallback);
-			mesh->material = fallback;
+			ReportModelError(path, "mesh material binding is missing");
+			return false;
 		}
-		mesh->bone = mesh->boneIndex >= 0 && static_cast<std::size_t>(mesh->boneIndex) < bones.size()
-			? bones[mesh->boneIndex] : nullptr;
+		if (mesh->boneIndex < 0 || static_cast<std::size_t>(mesh->boneIndex) >= bones.size())
+		{
+			ReportModelError(path, "mesh bone binding is invalid");
+			return false;
+		}
+		mesh->bone = bones[mesh->boneIndex];
 	}
 
 	root = nullptr;
 	for (const auto& bone : bones)
 	{
+		if (!bone)
+			return false;
 		bone->children.clear();
 		if (bone->parentIndex >= 0 && static_cast<std::size_t>(bone->parentIndex) < bones.size())
 		{
@@ -94,6 +132,22 @@ void Model::BindCacheInfo()
 				root = bone;
 		}
 	}
+	// Reject parent cycles before any animation palette is generated.  A
+	// malformed hierarchy with one otherwise valid root would otherwise be
+	// accepted and produce order-dependent transforms at render time.
+	for (std::size_t index = 0; index < bones.size(); ++index)
+	{
+		std::vector<bool> visited(bones.size(), false);
+		int current = static_cast<int>(index);
+		while (current >= 0)
+		{
+			if (static_cast<std::size_t>(current) >= bones.size() || visited[current])
+				return false;
+			visited[current] = true;
+			current = bones[static_cast<std::size_t>(current)]->parentIndex;
+		}
+	}
+	return root != nullptr;
 }
 
 std::optional<dx::ModelAssetManifest> Model::ParseAssetDescriptor(const std::filesystem::path& descriptorPath)
@@ -117,27 +171,57 @@ bool Model::ReadMaterial(const std::filesystem::path& filename)
 		materialNode = materialNode->NextSiblingElement("Material"))
 	{
 		auto material = std::make_shared<Material>();
-		material->SetName(ElementText(materialNode, "Name"));
+		const auto materialName = ElementText(materialNode, "Name");
+		if (materialName.empty() || std::any_of(materials.begin(), materials.end(),
+			[&materialName](const auto& existing) {
+				return existing && existing->GetName() == materialName;
+			}))
+			return false;
+		material->SetName(materialName);
 		const auto parentPath = filename.parent_path();
-		auto loadTexture = [&](const char* elementName) -> std::shared_ptr<Texture>
+		auto loadTexture = [&](const char* elementName, bool required,
+			bool& success) -> std::shared_ptr<Texture>
 		{
-			const auto value = ElementText(materialNode, elementName);
-			if (value.empty())
+			auto* element = materialNode->FirstChildElement(elementName);
+			if (!element)
+			{
+				if (required) success = false;
 				return nullptr;
+			}
+			const auto value = element->GetText() ? Utils::StringToWString(element->GetText()) : std::wstring{};
+			if (value.empty())
+			{
+				// Specular and normal maps are optional.  The asset pipeline
+				// writes an empty element for an omitted optional slot, which is
+				// equivalent to leaving that element out of the material XML.
+				if (required)
+					success = false;
+				return nullptr;
+			}
 			const auto texturePath = parentPath / value;
 			if (!std::filesystem::is_regular_file(texturePath))
+			{
+				success = false;
 				return nullptr;
-			return ResourceManager::GetInstance().Load<Texture>(value, texturePath.wstring(), false);
+			}
+			auto texture = ResourceManager::GetInstance().Load<Texture>(value, texturePath.wstring(), false);
+			if (!texture)
+				success = false;
+			return texture;
 		};
-		material->SetDiffuseMap(loadTexture("DiffuseFile"));
-		material->SetSpecularMap(loadTexture("SpecularFile"));
-		material->SetNormalMap(loadTexture("NormalFile"));
+		bool texturesValid = true;
+		material->SetDiffuseMap(loadTexture("DiffuseFile", true, texturesValid));
+		material->SetSpecularMap(loadTexture("SpecularFile", false, texturesValid));
+		material->SetNormalMap(loadTexture("NormalFile", false, texturesValid));
+		if (!texturesValid)
+			return false;
 
 		auto& description = material->GetMaterialDesc();
-		ReadColor(materialNode, "Ambient", description.ambient);
-		ReadColor(materialNode, "Diffuse", description.diffuse);
-		ReadColor(materialNode, "Specular", description.specular);
-		ReadColor(materialNode, "Emissive", description.emissive);
+		if (!ReadColor(materialNode, "Ambient", description.ambient) ||
+			!ReadColor(materialNode, "Diffuse", description.diffuse) ||
+			!ReadColor(materialNode, "Specular", description.specular) ||
+			!ReadColor(materialNode, "Emissive", description.emissive))
+			return false;
 		materials.push_back(std::move(material));
 	}
 	return true;
@@ -158,22 +242,31 @@ bool Model::ReadModel(const std::filesystem::path& filename)
 		ReportModelError(filename, "invalid bone count");
 		return false;
 	}
+	std::vector<bool> usedBoneIndices(boneCount, false);
 	for (UINT index = 0; index < boneCount; ++index)
 	{
 		auto bone = std::make_shared<ModelBone>();
 		std::string boneName;
 		if (!reader.Read(bone->index) || !reader.ReadString(boneName, 32u * 1024u) ||
-			!reader.Read(bone->parentIndex) || !reader.Read(bone->transform))
+			!reader.Read(bone->parentIndex) || !reader.Read(bone->transform) ||
+			!IsFinite(bone->transform))
 		{
 			ReportModelError(filename, reader.Result().message);
 			return false;
 		}
-		if (bone->index < 0 || static_cast<UINT>(bone->index) >= boneCount ||
-			bone->parentIndex >= static_cast<int>(boneCount))
+		if (bone->index != static_cast<int>(index) || boneName.empty() ||
+			bone->index < 0 || static_cast<UINT>(bone->index) >= boneCount ||
+			bone->parentIndex < -1 || bone->parentIndex >= static_cast<int>(boneCount))
 		{
 			ReportModelError(filename, "bone hierarchy contains an invalid index");
 			return false;
 		}
+		if (usedBoneIndices[static_cast<size_t>(bone->index)])
+		{
+			ReportModelError(filename, "bone hierarchy contains a duplicate index");
+			return false;
+		}
+		usedBoneIndices[static_cast<size_t>(bone->index)] = true;
 		bone->name = Utils::StringToWString(boneName);
 		bones.push_back(std::move(bone));
 	}
@@ -182,6 +275,12 @@ bool Model::ReadModel(const std::filesystem::path& filename)
 	Vector3 maximum;
 	if (!reader.Read(minimum) || !reader.Read(maximum))
 		return false;
+	if (!IsFinite(minimum) || !IsFinite(maximum) || minimum.x > maximum.x ||
+		minimum.y > maximum.y || minimum.z > maximum.z)
+	{
+		ReportModelError(filename, "model bounds are invalid");
+		return false;
+	}
 	defaultBoundingBox = std::make_shared<Cube>();
 	defaultBoundingBox->SetCube(minimum, maximum);
 
@@ -198,15 +297,23 @@ bool Model::ReadModel(const std::filesystem::path& filename)
 		std::string materialName;
 		UINT vertexCount = 0;
 		UINT indexCount = 0;
-		if (!reader.ReadString(meshName, 32u * 1024u) || !reader.Read(mesh->boneIndex) ||
+		if (!reader.ReadString(meshName, 32u * 1024u) || meshName.empty() ||
+			!reader.Read(mesh->boneIndex) ||
 			!reader.ReadString(materialName, 32u * 1024u) || !reader.Read(vertexCount) ||
-			vertexCount == 0 || vertexCount > MaximumVerticesPerMesh)
+			materialName.empty() || vertexCount == 0 || vertexCount > MaximumVerticesPerMesh)
 		{
 			ReportModelError(filename, "invalid mesh header");
 			return false;
 		}
 		std::vector<ModelVertexType> vertices;
-		if (!reader.ReadVector(vertices, vertexCount, MaximumVerticesPerMesh) || !reader.Read(indexCount) ||
+		if (!reader.ReadVector(vertices, vertexCount, MaximumVerticesPerMesh) ||
+			std::any_of(vertices.begin(), vertices.end(), [](const ModelVertexType& vertex)
+			{
+				return !IsFinite(vertex.position) || !IsFinite(vertex.normal) ||
+					!IsFinite(vertex.uv) || !IsFinite(vertex.tangent) ||
+					!IsFinite(vertex.blendIndices) || !IsFinite(vertex.blendWeights);
+			}) ||
+			!reader.Read(indexCount) ||
 			indexCount == 0 || indexCount > MaximumIndicesPerMesh || indexCount % 3 != 0)
 		{
 			ReportModelError(filename, "invalid vertex or index count");
@@ -223,7 +330,8 @@ bool Model::ReadModel(const std::filesystem::path& filename)
 		mesh->materialName = Utils::StringToWString(materialName);
 		mesh->geometry->AddVertices(vertices);
 		mesh->geometry->AddIndices(indices);
-		mesh->CreateBuffers();
+		if (!mesh->InitBuffers())
+			return false;
 		meshes.push_back(std::move(mesh));
 	}
 	return true;
@@ -236,8 +344,11 @@ bool Model::ReadAnimation(const std::filesystem::path& filename, const std::wstr
 		return false;
 	auto animation = std::make_shared<ModelAnimation>();
 	std::string animationName;
-	if (!reader.ReadString(animationName, 32u * 1024u) || !reader.Read(animation->duration) ||
+	if (!reader.ReadString(animationName, 32u * 1024u) || animationName.empty() ||
+		!reader.Read(animation->duration) ||
 		!reader.Read(animation->frameRate) || !reader.Read(animation->frameCount) ||
+		!std::isfinite(animation->duration) || animation->duration < 0.0f ||
+		!std::isfinite(animation->frameRate) || animation->frameRate <= 0.0f ||
 		animation->frameCount == 0 || animation->frameCount > MaximumFrames)
 	{
 		ReportModelError(filename, "invalid animation header");
@@ -256,9 +367,21 @@ bool Model::ReadAnimation(const std::filesystem::path& filename, const std::wstr
 		if (!reader.ReadString(boneName, 32u * 1024u) || !reader.Read(frameCount) ||
 			frameCount != animation->frameCount)
 			return false;
+		if (boneName.empty())
+			return false;
 		keyframe->boneName = Utils::StringToWString(boneName);
+		if (animation->keyframes.contains(keyframe->boneName))
+			return false;
 		if (!reader.ReadVector(keyframe->transforms, frameCount, MaximumFrames))
 			return false;
+		for (const auto& transform : keyframe->transforms)
+		{
+			if (!std::isfinite(transform.time) || !IsFinite(transform.scale) ||
+				!IsFinite(transform.translation) ||
+				!std::isfinite(transform.rotation.x) || !std::isfinite(transform.rotation.y) ||
+				!std::isfinite(transform.rotation.z) || !std::isfinite(transform.rotation.w))
+				return false;
+		}
 		animation->keyframes[keyframe->boneName] = std::move(keyframe);
 	}
 	animations.push_back(std::move(animation));
@@ -269,8 +392,8 @@ bool Model::ReadAsset(const dx::ModelAssetManifest& manifest)
 {
 	if (!ReadModel(manifest.meshPath))
 		return false;
-	if (!manifest.materialPath.empty())
-		ReadMaterial(manifest.materialPath);
+	if (!manifest.materialPath.empty() && !ReadMaterial(manifest.materialPath))
+		return false;
 	for (const auto& animation : manifest.animations)
 	{
 		if (!ReadAnimation(animation.path, Utils::StringToWString(animation.name)))
@@ -281,7 +404,13 @@ bool Model::ReadAsset(const dx::ModelAssetManifest& manifest)
 	}
 	name = Utils::StringToWString(manifest.assetId);
 	path = manifest.descriptorPath.wstring();
-	BindCacheInfo();
+	if (!BindCacheInfo())
+		return false;
+	if (!animations.empty() && !CreateAnimationTexture())
+	{
+		ReportModelError(path, "animation transform palette could not be created");
+		return false;
+	}
 	return true;
 }
 
@@ -309,6 +438,8 @@ bool Model::CreateAnimationTexture()
 	}
 
 	const std::size_t matricesPerClip = static_cast<std::size_t>(maximumFrameCount) * boneCount;
+	if (matricesPerClip == 0 || animations.size() > (std::numeric_limits<std::size_t>::max)() / matricesPerClip)
+		return false;
 	std::vector<Matrix> staging(matricesPerClip * animations.size(), Matrix::Identity);
 	for (UINT clipIndex = 0; clipIndex < animations.size(); ++clipIndex)
 	{
@@ -369,6 +500,7 @@ bool Model::CreateAnimationTexture()
 	if (FAILED(Global::g_device->CreateTexture2D(&textureDesc, subresources.data(), animationTexture.GetAddressOf())))
 	{
 		animationTexture.Reset();
+		animationTextureSRV.Reset();
 		return false;
 	}
 
@@ -391,12 +523,6 @@ ID3D11ShaderResourceView* Model::GetAnimationTransformSRV()
 {
 	if (!HasAnimation())
 		return nullptr;
-	if (!animationTextureAttempted)
-	{
-		animationTextureAttempted = true;
-		if (!CreateAnimationTexture())
-			ReportModelError(path, "animation transform palette could not be created");
-	}
 	return animationTextureSRV.Get();
 }
 
@@ -435,6 +561,8 @@ std::shared_ptr<Cube> Model::GetBoundingBox()
 
 bool Model::Load(const std::wstring& requestedPath)
 {
+	if (requestedPath.empty())
+		return false;
 	materials.clear();
 	bones.clear();
 	meshes.clear();
@@ -443,7 +571,6 @@ bool Model::Load(const std::wstring& requestedPath)
 	defaultBoundingBox = nullptr;
 	animationTexture.Reset();
 	animationTextureSRV.Reset();
-	animationTextureAttempted = false;
 
 	std::filesystem::path source(requestedPath);
 	if (IsAssetDescriptorPath(source))
@@ -454,26 +581,41 @@ bool Model::Load(const std::wstring& requestedPath)
 
 	auto descriptorPath = source;
 	descriptorPath += L".asset.xml";
-	if (std::filesystem::is_regular_file(descriptorPath))
-	{
-		const auto descriptor = ParseAssetDescriptor(descriptorPath);
-		return descriptor && ReadAsset(*descriptor);
-	}
+	if (!IsAssetDescriptorPath(source) && !std::filesystem::is_regular_file(descriptorPath))
+		return false;
+	const auto descriptor = ParseAssetDescriptor(IsAssetDescriptorPath(source) ? source : descriptorPath);
+	return descriptor && ReadAsset(*descriptor);
+}
 
+bool Model::LoadLegacy(const std::wstring& requestedPath)
+{
+	if (requestedPath.empty())
+		return false;
+	materials.clear();
+	bones.clear();
+	meshes.clear();
+	animations.clear();
+	root = nullptr;
+	defaultBoundingBox = nullptr;
+	animationTexture.Reset();
+	animationTextureSRV.Reset();
+
+	const std::filesystem::path source(requestedPath);
 	auto meshPath = source;
 	meshPath += L".mesh";
 	if (!ReadModel(meshPath))
 		return false;
 	auto materialPath = source;
 	materialPath += L".xml";
-	if (std::filesystem::is_regular_file(materialPath))
-		ReadMaterial(materialPath);
+	if (!std::filesystem::is_regular_file(materialPath) || !ReadMaterial(materialPath))
+		return false;
 	auto animationPath = source;
 	animationPath += L".anim";
-	if (std::filesystem::is_regular_file(animationPath))
-		ReadAnimation(animationPath);
+	if (std::filesystem::is_regular_file(animationPath) && !ReadAnimation(animationPath))
+		return false;
 	path = requestedPath;
 	name = source.filename().wstring();
-	BindCacheInfo();
-	return true;
+	if (!BindCacheInfo())
+		return false;
+	return animations.empty() || CreateAnimationTexture();
 }

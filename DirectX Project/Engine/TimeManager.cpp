@@ -21,5 +21,7 @@ void TimeManager::Render()
 }
 void TimeManager::Release()
 {
-
+	deltaTime = 0.0;
+	gameTime = 0.0;
+	lastTime = {};
 }

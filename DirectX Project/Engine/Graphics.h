@@ -21,14 +21,14 @@ private:
 
 	Color clearColor = { 0.5f, 0.5f, 0.5f, 1.0f };
 private:
-	void CreateDevice();						  
-	void CreateSwapChain(int wWidth, int wHeight);
+	bool CreateDevice();
+	bool CreateSwapChain(int wWidth, int wHeight);
 	void CreateViewPort(float width, float height, float topLeftX, float topLeftY, float minDepth, float maxDepth);
 	bool CreateRenderTargetView();
 	bool CreateDepthStencilView(UINT width, UINT height);
 
 public:
-	void Init(bool enableVSync = false);
+	bool Init(bool enableVSync = false);
 	bool Resize(UINT width, UINT height);
 	bool IsReadyForRender() const { return renderReady; }
 	void PreRender();

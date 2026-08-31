@@ -24,8 +24,8 @@ private:
 	std::shared_ptr<Texture> texture3 = nullptr;
 	std::shared_ptr<Texture> texture4 = nullptr;
 
-	// ImGui's draw list can still reference the old preview SRVs for the current
-	// frame, so keep the previous generation alive across a layer change.
+	// Keep the previous generation alive until the frame that performed a layer
+	// replacement has finished using the old SRVs.
 	std::array<std::shared_ptr<Texture>, 4> retiredLayerTextures{};
 
 	int rowNum = 0;
@@ -38,18 +38,24 @@ private:
 	int tillingTexNum = 0;
 
 private:
+	using LayerArray = std::array<std::shared_ptr<Texture>, 4>;
 	void ClearTextureSRVs();
-	void SetSRV();
-	void LoadLayerTextures();
-	void UploadAlpha();
+	bool BuildLayerTextures(const std::array<std::string, 4>& ids, LayerArray& replacements) const;
+	bool BindLayerSRVs(const LayerArray& layers,
+		const std::shared_ptr<Texture>& alpha) const;
+	bool SetSRV();
+	bool LoadLayerTextures();
+	bool UploadAlpha();
 
 public:
-	void TillingTexture(Vector3 centerPos, float brushSize, std::vector<PNCTVertex>& vertexList, std::vector<UINT>& updateIdxList);
-	void SetVertexByTexture(std::vector<PNCTVertex>& vertexList);
+	~Splatting() { Release(); }
+	bool TillingTexture(Vector3 centerPos, float brushSize, std::vector<PNCTVertex>& vertexList, std::vector<UINT>& updateIdxList);
+	bool SetVertexByTexture(std::vector<PNCTVertex>& vertexList);
 	void SaveAlphaTexture(std::wstring savePath);
 	void ShowUI();
 
-	void Init(std::wstring filePath, int rowNum, int colNum, bool legacyBgraPreview = false);
+	bool Init(std::wstring filePath, int rowNum, int colNum, bool legacyBgraPreview = false);
+	void Release();
 	bool Init(int rowNum, int colNum, const std::array<std::string, 4>& textureIds,
 		const std::vector<BYTE>& rgba);
 	bool SetRgba(const std::vector<BYTE>& rgba);
@@ -61,6 +67,6 @@ public:
 	}
 
 	void Save(std::wstring filePath, std::wstring alphaTexturePath);
-	void Load(std::wstring filePath, bool legacyBgraPreview = false);
+	bool Load(std::wstring filePath, bool legacyBgraPreview = false);
 };
 

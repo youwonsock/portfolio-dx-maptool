@@ -1,137 +1,123 @@
 #include "pch.h"
 #include "RawBuffer.h"
 
-void RawBuffer::CreateInput()
+bool RawBuffer::InitInput()
 {
-	if (inputByte == 0)
-		return;
-
-	D3D11_BUFFER_DESC desc;
-	ZeroMemory(&desc, sizeof(desc));
+	if (!Global::g_device || inputByte == 0 || inputByte % 4u != 0)
+		return false;
+	D3D11_BUFFER_DESC desc{};
 	desc.ByteWidth = inputByte;
 	desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-	desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS; // RAW_BUFFER
-	desc.Usage = D3D11_USAGE_DYNAMIC;							 // CPU-WRITE, GPU-READ
+	desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
+	desc.Usage = D3D11_USAGE_DYNAMIC;
 	desc.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-
-	D3D11_SUBRESOURCE_DATA subResource = { 0 };
+	D3D11_SUBRESOURCE_DATA subResource{};
 	subResource.pSysMem = inputData;
-
-	HRESULT hr;
-	if (inputData != nullptr)
-	{
-		hr = Global::g_device->CreateBuffer(&desc, &subResource, input.ReleaseAndGetAddressOf());
-		if (FAILED(hr))
-			Utils::ShowErrorMessage(hr);
-	}
-	else
-	{
-		hr = Global::g_device->CreateBuffer(&desc, nullptr, input.ReleaseAndGetAddressOf()); // crash 방지용 예외처리
-		if (FAILED(hr))
-			Utils::ShowErrorMessage(hr);
-	}
+	return SUCCEEDED(Global::g_device->CreateBuffer(&desc,
+		inputData ? &subResource : nullptr, input.ReleaseAndGetAddressOf()));
 }
 
-void RawBuffer::CreateSRV()
+bool RawBuffer::InitSRV()
 {
-	if (inputByte == 0)
-		return;
-	D3D11_BUFFER_DESC desc;
-	input->GetDesc(&desc);
-
-	D3D11_SHADER_RESOURCE_VIEW_DESC srvDesc;
-	ZeroMemory(&srvDesc, sizeof(srvDesc));
-	srvDesc.Format = DXGI_FORMAT_R32_TYPELESS;				// 타입은 쉐이더에서 자동으로 판단
-	srvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;	// SRV_FLAG_RAW
-	srvDesc.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
-	srvDesc.BufferEx.NumElements = desc.ByteWidth / 4;		// 전체 데이터 개수
-
-	HRESULT hr = Global::g_device->CreateShaderResourceView(input.Get(), &srvDesc, inputSRV.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	if (!input || inputByte == 0)
+		return false;
+	D3D11_SHADER_RESOURCE_VIEW_DESC desc{};
+	desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	desc.ViewDimension = D3D11_SRV_DIMENSION_BUFFEREX;
+	desc.BufferEx.Flags = D3D11_BUFFEREX_SRV_FLAG_RAW;
+	desc.BufferEx.NumElements = inputByte / 4u;
+	return SUCCEEDED(Global::g_device->CreateShaderResourceView(input.Get(), &desc,
+		inputSRV.ReleaseAndGetAddressOf()));
 }
 
-void RawBuffer::CreateOutput()
+bool RawBuffer::InitOutput()
 {
-	D3D11_BUFFER_DESC desc;
-	ZeroMemory(&desc, sizeof(desc));
+	if (!Global::g_device || outputByte == 0 || outputByte % 4u != 0)
+		return false;
+	D3D11_BUFFER_DESC desc{};
 	desc.ByteWidth = outputByte;
 	desc.BindFlags = D3D11_BIND_UNORDERED_ACCESS;
 	desc.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_ALLOW_RAW_VIEWS;
-
-	HRESULT hr = Global::g_device->CreateBuffer(&desc, NULL, output.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	return SUCCEEDED(Global::g_device->CreateBuffer(&desc, nullptr,
+		output.ReleaseAndGetAddressOf()));
 }
 
-void RawBuffer::CreateUAV()
+bool RawBuffer::InitUAV()
 {
-	D3D11_BUFFER_DESC desc;
-	output->GetDesc(&desc);
-
-	D3D11_UNORDERED_ACCESS_VIEW_DESC uavDesc;
-	ZeroMemory(&uavDesc, sizeof(uavDesc));
-	uavDesc.Format = DXGI_FORMAT_R32_TYPELESS;				  // 타입은 쉐이더에서 자동으로 판단
-	uavDesc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;		  // SRV_FLAG_RAW
-	uavDesc.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
-	uavDesc.Buffer.NumElements = desc.ByteWidth / 4;		  // 전체 데이터 개수
-
-	HRESULT hr = Global::g_device->CreateUnorderedAccessView(output.Get(), &uavDesc, outputUAV.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	if (!output)
+		return false;
+	D3D11_UNORDERED_ACCESS_VIEW_DESC desc{};
+	desc.Format = DXGI_FORMAT_R32_TYPELESS;
+	desc.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+	desc.Buffer.Flags = D3D11_BUFFER_UAV_FLAG_RAW;
+	desc.Buffer.NumElements = outputByte / 4u;
+	return SUCCEEDED(Global::g_device->CreateUnorderedAccessView(output.Get(), &desc,
+		outputUAV.ReleaseAndGetAddressOf()));
 }
 
-void RawBuffer::CreateResult()
+bool RawBuffer::InitResult()
 {
-	D3D11_BUFFER_DESC desc;
-	output->GetDesc(&desc);
-
+	if (!Global::g_device || outputByte == 0)
+		return false;
+	D3D11_BUFFER_DESC desc{};
+	desc.ByteWidth = outputByte;
 	desc.Usage = D3D11_USAGE_STAGING;
 	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-	desc.BindFlags = D3D11_USAGE_DEFAULT;			// uav를 연결하기 위해선 default로 설정해야함
-	desc.MiscFlags = 0;
-
-	HRESULT hr = Global::g_device->CreateBuffer(&desc, NULL, result.ReleaseAndGetAddressOf());
-	if (FAILED(hr))
-		Utils::ShowErrorMessage(hr);
+	return SUCCEEDED(Global::g_device->CreateBuffer(&desc, nullptr,
+		result.ReleaseAndGetAddressOf()));
 }
 
-void RawBuffer::CreateBuffer()
+bool RawBuffer::Init(void* newInputData, UINT newInputByte, UINT newOutputByte)
 {
-	CreateInput();
-	CreateSRV();
-	CreateOutput();
-	CreateUAV();
-	CreateResult();
-}
-
-void RawBuffer::CopyToInput(void* data)
-{
-	D3D11_MAPPED_SUBRESOURCE subResource;
-	Global::g_immediateContext->Map(input.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &subResource);
+	Release();
+	inputData = newInputData;
+	inputByte = newInputByte;
+	outputByte = newOutputByte;
+	if (!InitInput() || !InitSRV() || !InitOutput() || !InitUAV() || !InitResult())
 	{
-		memcpy(subResource.pData, data, inputByte);
+		Release();
+		return false;
 	}
+	return true;
+}
+
+void RawBuffer::Release()
+{
+	result.Reset();
+	outputUAV.Reset();
+	output.Reset();
+	inputSRV.Reset();
+	input.Reset();
+	inputData = nullptr;
+	inputByte = outputByte = 0;
+}
+
+bool RawBuffer::CopyToInput(void* data)
+{
+	if (!data || !input || !Global::g_immediateContext)
+		return false;
+	D3D11_MAPPED_SUBRESOURCE mapped{};
+	if (FAILED(Global::g_immediateContext->Map(input.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+		return false;
+	std::memcpy(mapped.pData, data, inputByte);
 	Global::g_immediateContext->Unmap(input.Get(), 0);
+	return true;
 }
 
-void RawBuffer::CopuFromOutput(void* data)
+bool RawBuffer::CopuFromOutput(void* data)
 {
+	if (!data || !result || !output || !Global::g_immediateContext)
+		return false;
 	Global::g_immediateContext->CopyResource(result.Get(), output.Get());
-
-	D3D11_MAPPED_SUBRESOURCE subResource;
-	Global::g_immediateContext->Map(result.Get(), 0, D3D11_MAP_READ, 0, &subResource);
-	{
-		memcpy(data, subResource.pData, outputByte);
-	}
+	D3D11_MAPPED_SUBRESOURCE mapped{};
+	if (FAILED(Global::g_immediateContext->Map(result.Get(), 0, D3D11_MAP_READ, 0, &mapped)))
+		return false;
+	std::memcpy(data, mapped.pData, outputByte);
 	Global::g_immediateContext->Unmap(result.Get(), 0);
-}
-
-RawBuffer::RawBuffer(void* inputData, UINT inputByte, UINT outputByte) 	: inputData(inputData), inputByte(inputByte), outputByte(outputByte)
-{
-	CreateBuffer();
+	return true;
 }
 
 RawBuffer::~RawBuffer()
 {
+	Release();
 }
