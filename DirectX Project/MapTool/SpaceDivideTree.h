@@ -4,7 +4,6 @@
 
 class SectionNode;
 class Terrain;
-class RenderMgr;
 class StaticLOD;
 class ObjectManager;
 class DebugDrawer;

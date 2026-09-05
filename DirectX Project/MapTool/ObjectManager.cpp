@@ -1,7 +1,6 @@
 #include "pch.h"
 #include "ObjectManager.h"
 
-#include "SectionNode.h"
 #include "DebugDrawer.h"
 #include "AssetPipeline/AssetPipeline.h"
 #include "DXCore/AssetLocator.h"

@@ -148,9 +148,6 @@
     <ClInclude Include="ResourceManager.h">
       <Filter>소스 파일\Engine\Manager</Filter>
     </ClInclude>
-    <ClInclude Include="RenderManager.h">
-      <Filter>소스 파일\Engine\Manager</Filter>
-    </ClInclude>
     <ClInclude Include="Singleton.hpp">
       <Filter>소스 파일\Engine\Manager</Filter>
     </ClInclude>
@@ -175,13 +172,7 @@
     <ClInclude Include="VertexData.h">
       <Filter>소스 파일\Graphics\Buffer</Filter>
     </ClInclude>
-    <ClInclude Include="Pass.h">
-      <Filter>소스 파일\Graphics\Shader</Filter>
-    </ClInclude>
     <ClInclude Include="Shader.h">
-      <Filter>소스 파일\Graphics\Shader</Filter>
-    </ClInclude>
-    <ClInclude Include="Technique.h">
       <Filter>소스 파일\Graphics\Shader</Filter>
     </ClInclude>
     <ClInclude Include="Mesh.h">
@@ -213,9 +204,6 @@
     </ClInclude>
     <ClInclude Include="Material.h">
       <Filter>소스 파일\Engine\Resource</Filter>
-    </ClInclude>
-    <ClInclude Include="FileUtils.h">
-      <Filter>해더 파일\Conven</Filter>
     </ClInclude>
     <ClInclude Include="Model.h">
       <Filter>소스 파일\Engine\Resource\Model</Filter>
@@ -351,20 +339,11 @@
     <ClCompile Include="ResourceManager.cpp">
       <Filter>소스 파일\Engine\Manager</Filter>
     </ClCompile>
-    <ClCompile Include="RenderManager.cpp">
-      <Filter>소스 파일\Engine\Manager</Filter>
-    </ClCompile>
     <ClCompile Include="InputManager.cpp">
       <Filter>소스 파일\Engine\Manager</Filter>
     </ClCompile>
     <ClCompile Include="TimeManager.cpp">
       <Filter>소스 파일\Engine\Manager</Filter>
-    </ClCompile>
-    <ClCompile Include="ConstantBuffer.cpp">
-      <Filter>소스 파일\Graphics\Buffer</Filter>
-    </ClCompile>
-    <ClCompile Include="Geometry.cpp">
-      <Filter>소스 파일\Graphics\Buffer</Filter>
     </ClCompile>
     <ClCompile Include="IndexBuffer.cpp">
       <Filter>소스 파일\Graphics\Buffer</Filter>
@@ -375,13 +354,7 @@
     <ClCompile Include="VertexData.cpp">
       <Filter>소스 파일\Graphics\Buffer</Filter>
     </ClCompile>
-    <ClCompile Include="Pass.cpp">
-      <Filter>소스 파일\Graphics\Shader</Filter>
-    </ClCompile>
     <ClCompile Include="Shader.cpp">
-      <Filter>소스 파일\Graphics\Shader</Filter>
-    </ClCompile>
-    <ClCompile Include="Technique.cpp">
       <Filter>소스 파일\Graphics\Shader</Filter>
     </ClCompile>
     <ClCompile Include="Mesh.cpp">
@@ -402,9 +375,6 @@
     <ClCompile Include="Window.cpp">
       <Filter>소스 파일\Engine\EngineCore</Filter>
     </ClCompile>
-    <ClCompile Include="IExecute.cpp">
-      <Filter>소스 파일\Engine\Interface</Filter>
-    </ClCompile>
     <ClCompile Include="ShaderManager.cpp">
       <Filter>소스 파일\Graphics\Shader</Filter>
     </ClCompile>
@@ -416,9 +386,6 @@
     </ClCompile>
     <ClCompile Include="Material.cpp">
       <Filter>소스 파일\Engine\Resource</Filter>
-    </ClCompile>
-    <ClCompile Include="FileUtils.cpp">
-      <Filter>해더 파일\Conven</Filter>
     </ClCompile>
     <ClCompile Include="Model.cpp">
       <Filter>소스 파일\Engine\Resource\Model</Filter>

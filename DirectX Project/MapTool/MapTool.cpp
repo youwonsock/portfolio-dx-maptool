@@ -4,7 +4,6 @@
 #include "Engine/EditorCamera.h"
 
 #include "Terrain.h"
-#include "SkyBox.h"
 
 bool MapTool::Init()
 {
@@ -20,15 +19,6 @@ bool MapTool::Init()
 		}
 	}
 
-	// skybox
-	{
-		if (!map->AddComponent(std::make_shared<SkyBox>()))
-		{
-			Release();
-			return false;
-		}
-	}
-		
 	if (!map->Init())
 	{
 		Release();

@@ -1,328 +1,257 @@
 # DX_MapTool
 
-## Developer Info
-* 이름 : 유원석(You Won Sock)
-* GitHub : https://github.com/youwonsock
-* Mail : qazwsx233434@gmail.com
+DirectX 11 기반의 Terrain 편집·오브젝트 배치·렌더링 기능을 하나의 에디터에서 구현한 포트폴리오 프로젝트입니다.
 
-<b><h2>Platforms</h2></b>
+## 목차
 
-<p>
-<img src="https://upload.wikimedia.org/wikipedia/commons/c/c7/Windows_logo_-_2012.png" height="30">
-</p>
+- [프로젝트 개요](#프로젝트-개요)
+- [프로젝트 요약](#프로젝트-요약)
+- [사용 기술](#사용-기술)
+- [클래스 구조 UML](#클래스-구조-uml)
+- [기능 상세](#기능-상세)
+- [빌드 및 실행](#빌드-및-실행)
 
-### Development kits
+## 프로젝트 개요
 
-<p>
-<img src="https://upload.wikimedia.org/wikipedia/commons/7/7f/Microsoft-DirectX-Logo-wordmark.svg" height="80">
-</p>
+| 항목 | 내용 |
+| --- | --- |
+| 개발 인원 | 1명 — 유원석 (You Won Sock) |
+| GitHub | [youwonsock](https://github.com/youwonsock) |
+| 이메일 | qazwsx233434@gmail.com |
+| 개발 기간 | 2023.12 ~ 2024.02 |
+| 프로젝트 목적 | DirectX 11 기반 Terrain/Map Editor 구현 및 실시간 렌더링 기술 검증 |
+| 개발 언어 | C++20, HLSL |
+| 개발 도구 | Visual Studio 2022, MSVC v143 (`14.44.35207`), Windows 10/11 SDK |
+| 그래픽 API | Direct3D 11, Effects11 |
+| 주요 라이브러리 | ImGui, ImGuiFileDialog, Assimp, DirectXTex, DirectXMath, stb |
 
-## Periods
+## 프로젝트 요약
 
-* 2023-12 - 2024-02
+MapTool은 지형을 생성·편집하고 오브젝트를 배치하면서 Terrain 렌더링에 필요한 공간 분할, 컬링, LOD, 쉐이딩, 그림자, 애니메이션, 인스턴싱 기능을 하나의 에디터에서 확인할 수 있도록 구성했습니다.
 
-## Offline build and run
+주요 작업 흐름은 다음과 같습니다.
 
-This repository is self-contained after a normal Git LFS clone. Install Git LFS before cloning and make sure the LFS objects are present; GitHub's source ZIP download is not supported. Once cloning is complete, the network may be disconnected.
+1. `AssetLocator`가 `Res/assets.registry`를 읽어 런타임 에셋 경로를 해석합니다.
+2. `Engine`이 Window, Graphics, Resource, Input, Scene 수명주기를 초기화합니다.
+3. `MapTool`의 `Terrain`이 `MapDocument`를 기반으로 height/splat 데이터와 Terrain runtime을 구성합니다.
+4. `SpaceDivideTree`, `ObjectManager`, `MapRenderer`가 Terrain과 배치 오브젝트를 갱신하고 렌더링합니다.
+5. `AssetPipeline`이 모델·재질·애니메이션 에셋을 런타임 리소스로 준비합니다.
+6. Save/Load는 `DXCore::MapDocument`와 `BinaryIO`를 통해 DXMP 파일로 처리합니다.
 
-Required machine prerequisites are Visual Studio 2022's Desktop development with C++ workload, MSVC `14.44.35207`, and a Windows 10/11 SDK. Assimp, DirectXTex, Effects11, and all transitive native dependencies are committed in [`ThirdParty`](ThirdParty/README.md); the build performs no package restore or download.
+## 사용 기술
 
-Open [`DirectX Project/DirectX Project.sln`](DirectX%20Project/DirectX%20Project.sln), select `Debug|x64` or `Release|x64`, set `MapTool` as the startup project, and build. From a Visual Studio Developer PowerShell, the equivalent command is:
+### Engine
+
+`GameObject`, `Component`, `Scene`을 기반으로 업데이트·렌더링 수명주기를 관리합니다. `CameraManager`, `InputManager`, `ResourceManager`, `Shader`, Buffer 계층, `InstancingManager`가 공통 런타임 기능을 제공합니다.
+
+### DXCore
+
+`AssetLocator`와 registry로 에셋 ID를 경로로 변환하고, `MapDocument`와 `BinaryIO`로 Terrain 설정·height·splat·오브젝트 기록을 저장합니다. 현재 DXMP v3를 사용하며 기존 legacy map 입력도 호환 경로에서 처리합니다.
+
+### AssetPipeline
+
+Assimp로 FBX를 읽어 mesh, skeleton, material, texture binding, animation clip을 검증하고 MapTool이 사용할 런타임 asset manifest와 바이너리 리소스를 생성합니다. 선언된 필수 리소스가 없으면 자동 대체 없이 임포트를 실패시킵니다.
+
+### MapTool
+
+`Terrain`이 편집 상태와 맵 데이터를 소유하고, `HeightMap`·`Splatting`은 지형 편집 데이터를 관리합니다. `SpaceDivideTree`는 Terrain node와 오브젝트를 공간별로 관리하며, `MapRenderer`는 Terrain/Object shader, SkyBox/cubemap, Environment Mapping probe, depth-map shadow를 담당합니다.
+
+### Direct3D 11 / HLSL
+
+Terrain과 모델을 shader pass로 렌더링하고, constant buffer·texture SRV·structured/instancing buffer를 통해 CPU 데이터를 GPU에 전달합니다. Normal Mapping, Environment Mapping, shadow map, skinning animation은 각각 전용 HLSL 경로를 사용합니다.
+
+### ImGui
+
+Terrain 편집 UI, Object UI, 파일 대화상자와 에셋 선택·배치 인터페이스를 제공합니다.
+
+## 클래스 구조 UML
+
+클래스 구조의 원본은 [`UML.plantuml`](UML.plantuml)에서 관리합니다. 현재 구조에서 핵심 소유 관계는 다음과 같습니다.
+
+- `Terrain` → `HeightMap`, `Splatting`, `SpaceDivideTree`, `MapRenderer`
+- `SpaceDivideTree` → `SectionNode`, `StaticLOD`, `ObjectManager`
+- `MapRenderer` → Terrain/Object shader, SkyBox/cubemap, Environment Mapping probe, shadow resources
+- `Shader` → 내부 technique/pass runtime data
+
+<img src="Docs/Images/UML.png" alt="MapTool 클래스 구조 UML" width="75%">
+
+### 클래스별 역할
+
+- `Component`: GameObject에 부착되는 공통 컴포넌트 인터페이스와 생명주기를 제공합니다.
+- `Terrain`: 지형 편집 상태와 Terrain runtime을 소유하고 각 지형 기능을 조정합니다.
+- `HeightMap`: 정점 높이 데이터를 저장하고 브러시 기반 높이 편집을 처리합니다.
+- `Splatting`: RGBA 레이어 weight와 Terrain 재질 혼합 데이터를 관리합니다.
+- `SpaceDivideTree`: Terrain을 계층적으로 분할하고 노드 갱신·컬링·LOD 선택을 조정합니다.
+- `SectionNode`: 분할된 Terrain 영역의 경계, OBB, vertex/index buffer를 보유합니다.
+- `StaticLOD`: 거리 단계별 Terrain index buffer와 edge stitching 데이터를 제공합니다.
+- `ObjectManager`: Terrain에 배치된 모델과 GameObject의 생성·갱신을 관리합니다.
+- `MapRenderer`: Terrain/Object shader, SkyBox·cubemap, 환경 probe, shadow 자원을 소유하고 렌더링합니다.
+- `Shader`: technique/pass 상태와 Draw·Dispatch 실행을 캡슐화합니다.
+
+## 기능 상세
+
+### QuadTree 공간 분할
+
+**목적**
+
+Terrain을 계층적인 node로 나누어 필요한 영역만 갱신·렌더링하고, 공간 분할 결과를 시각적으로 확인합니다.
+
+**핵심 구현**
+
+- `SpaceDivideTree`가 root를 네 개의 child node로 재귀 분할합니다.
+- 각 `SectionNode`는 corner index, vertex/index buffer, OBB bounding box를 보유합니다.
+- 최대 depth에 도달한 node를 leaf로 등록합니다.
+- 데모 구성은 `1025×1025` 정점 Terrain과 depth `5`를 사용해 1024개 leaf를 구성합니다.
+
+<img src="Docs/Images/feature-quadtree.png" alt="QuadTree 공간 분할" width="75%">
+
+### Frustum Culling
+
+**목적**
+
+카메라 화면에 포함되는 Terrain node만 제출하고 화면 밖 node를 제외하는 과정을 시각적으로 보여줍니다.
+
+**핵심 구현**
+
+- 카메라 view/projection으로 frustum의 6개 plane을 구성합니다.
+- 각 leaf의 OBB와 plane을 비교해 visible node를 선별합니다.
+- 제출된 node와 컬링된 node를 서로 다른 색상으로 표시합니다.
+- QuadTree와 동일한 Terrain 형상 및 `1025×1025`, depth `5` 환경을 사용합니다.
+
+<img src="Docs/Images/feature-frustum-culling.png" alt="Frustum Culling" width="75%">
+
+### Mouse Picking 및 HeightMap 편집
+
+**목적**
+
+마우스 위치의 Terrain face를 찾고 브러시 영역의 높이를 실시간으로 수정합니다.
+
+**핵심 구현**
+
+- 카메라 Ray와 Terrain leaf OBB를 먼저 검사합니다.
+- 후보 node의 triangle과 Ray를 교차시켜 가장 가까운 hit point를 선택합니다.
+- hit point와 brush 크기로 변경 정점 목록을 계산합니다.
+- HeightMap 데이터를 수정한 뒤 관련 node vertex buffer를 갱신합니다.
+- 데모 구성은 언덕과 평지를 포함한 `1025×1025` Terrain과 기본 brush `10`을 사용합니다.
+
+<img src="Docs/Images/feature-heightmap.png" alt="Mouse Picking 및 HeightMap 편집" width="75%">
+
+### Texture Splatting
+
+**목적**
+
+Terrain 표면에 여러 재질 레이어를 혼합하고 브러시로 영역별 weight를 편집합니다.
+
+**핵심 구현**
+
+- RGBA 채널을 Grass, Dirt, Rock, Sand 레이어의 weight로 사용합니다.
+- shader가 base texture와 4개 splat layer를 weight에 따라 혼합합니다.
+- picking으로 선택한 Terrain 영역의 alpha 데이터를 갱신합니다.
+- 빠른 재생성을 위해 `513×513` 정점 Terrain과 depth `4`를 사용합니다.
+
+<img src="Docs/Images/feature-texture-splatting.png" alt="Texture Splatting" width="75%">
+
+### LOD 및 Edge Stitching
+
+**목적**
+
+카메라 거리별로 Terrain patch의 삼각형 밀도를 변경하면서 인접 patch 경계가 갈라지지 않도록 합니다.
+
+**핵심 구현**
+
+- `StaticLOD`가 LOD 단계별 index buffer를 미리 생성합니다.
+- `SpaceDivideTree`가 camera distance에 따라 patch의 LOD를 선택합니다.
+- 인접 patch의 LOD 차이를 검사하고 edge stitching index를 사용합니다.
+- 데모 구성은 장주기 굴곡 Terrain, 64-cell patch와 wireframe pass를 사용합니다.
+
+<img src="Docs/Images/feature-lod.png" alt="LOD 및 Edge Stitching" width="75%">
+
+### GPU Instancing + Animation
+
+**목적**
+
+같은 모델을 여러 개 렌더링하면서 인스턴스별 애니메이션 상태를 GPU에서 처리합니다.
+
+**핵심 구현**
+
+- `InstancingManager`가 같은 모델의 GameObject를 하나의 instance group으로 묶습니다.
+- 중앙 평지에 Knight 1024개를 생성합니다.
+- `idle`, `run`, `slash`, `Knight` clip을 재현 가능한 순서로 분산해 인스턴스별 동작을 다르게 합니다.
+- animated model은 `MAX_MODEL_INSTANCE=500` 단위로 `500+500+24` 세 chunk를 렌더링합니다.
+- animation transform texture와 instancing buffer를 사용해 skinning 데이터를 GPU에 전달합니다.
+
+<img src="Docs/Images/feature-gpu-instancing-animation.png" alt="GPU Instancing 및 Animation" width="75%">
+
+### Normal Mapping
+
+**목적**
+
+저해상도 geometry에서도 normal texture를 이용해 표면의 미세한 방향 변화를 표현합니다.
+
+**핵심 구현**
+
+- FBX에서 tangent 데이터를 가져와 tangent-space basis를 구성합니다.
+- shader에서 TBN을 통해 normal texture를 world/light 계산에 사용합니다.
+- material에 선언된 normal/specular texture만 binding하며, 생략된 선택 슬롯은 정상적인 미사용 상태로 표시합니다.
+- 데모 구성은 서로 다른 yaw를 가진 Knight 3개를 사용합니다.
+
+<img src="Docs/Images/feature-normal-mapping.png" alt="Normal Mapping" width="75%">
+
+### Environment Mapping
+
+**목적**
+
+cubemap을 이용해 반사·굴절 물체가 주변 환경을 샘플링하도록 합니다.
+
+**핵심 구현**
+
+- `ENV_FantasySky_01` cubemap을 reflection/refraction 방향으로 샘플링합니다.
+- Fresnel 계수로 반사와 굴절 결과를 혼합합니다.
+- SkyBox와 Environment Mapping probe는 `MapRenderer`가 함께 소유합니다.
+- probe 구체는 환경 매핑 데모 장면에서 확인하기 쉽도록 확대됩니다.
+
+<img src="Docs/Images/feature-environment-mapping.png" alt="Environment Mapping" width="75%">
+
+### Depth-map Shadow
+
+**목적**
+
+광원 시점에서 만든 depth map을 Terrain과 오브젝트의 main pass에 적용합니다.
+
+**핵심 구현**
+
+- Terrain bounds로 light camera의 view/projection을 계산합니다.
+- shadow render target에 Terrain과 오브젝트를 depth pass로 렌더링합니다.
+- shadow matrix와 SRV를 Terrain/Object shader에 전달합니다.
+- 데모 구성은 평지의 Knight 256개를 shadow caster로 사용합니다.
+
+<img src="Docs/Images/feature-depth-map-shadow.png" alt="Depth-map Shadow" width="75%">
+
+## 빌드 및 실행
+
+### 요구 환경
+
+- Visual Studio 2022 Desktop development with C++ workload
+- MSVC `14.44.35207` 및 v143 toolset
+- Windows 10/11 SDK
+- Git LFS가 설치된 정상 clone
+
+Assimp, DirectXTex, Effects11 및 관련 native dependency는 [`ThirdParty/README.md`](ThirdParty/README.md)에 포함되어 있습니다. 정상적인 Git LFS clone 이후에는 package restore나 네트워크 다운로드가 필요하지 않습니다.
+
+### Visual Studio
+
+[`DirectX Project/DirectX Project.sln`](DirectX%20Project/DirectX%20Project.sln)을 열고 `MapTool`을 startup project로 지정한 뒤 `Debug|x64` 또는 `Release|x64`로 빌드합니다.
+
+### Developer PowerShell
 
 ```powershell
 msbuild ".\DirectX Project\DirectX Project.sln" /m /p:Configuration=Debug /p:Platform=x64
 ```
 
-The executable is written to `output/MapTool/<Configuration>/MapTool.exe`; the required bundled DLLs are copied beside it automatically. `vcpkg_installed` is only an ignored cache from older checkouts and is not used.
+Release 빌드는 `Configuration=Release`로 바꿉니다. 실행 파일은 `output/MapTool/<Configuration>/MapTool.exe`에 생성됩니다.
 
-## MapTool diagnostics
+### Asset root
 
-MapTool keeps the portfolio-oriented runtime diagnostics as normal editor functionality. Open `View > Debug View` to inspect QuadTree partitioning, frustum culling, height editing, texture splatting, LOD, animation, instancing, normal mapping, environment mapping, depth shadows, and DXMP save/load state. Selecting a visual feature automatically rebuilds a deterministic test map and camera; `Reapply setup` resets edits made inside that preset, `Restore editor map` returns to the original editor state, and `Camera preset` only recenters the current view.
-
-The visual presets use a `1025x1025` vertex terrain with tree depth `5` for QuadTree/frustum diagnostics and depth `4` for the other modes. Texture Splatting intentionally uses a `513x513` vertex terrain (depth `4`) so its RGBA quadrant pattern remains quick to regenerate. Animation and shadow presets create 256 Knight objects; GPU Instancing creates 1024 identical Knights, which exercises the runtime's `MAX_MODEL_INSTANCE=500` limit as three instance chunks. Rebuilding is synchronous and can take several seconds or hundreds of MiB while a 1025 map is active. The original map, camera, editor mode, brush size, and render toggles are captured once and restored when the Debug View closes, when Save/Load/Create is chosen, or when `Save / Load` is selected.
-
-The `P` key adds the current frustum, visible terrain node bounds, and object bounds to the manual debug renderer. The `I` key clears that manual overlay. Inspector overlays and manual debug geometry are maintained separately.
-
-Imported models must provide the declared material and diffuse texture files; a textureless FBX is rejected until its material assets are supplied. Normal and specular textures remain optional when their slots are not declared, and the Normal Mapping diagnostic reports that state without creating a temporary material.
-
-## Portfolio
-
-### QuadTree 공간분할 Frustum Culling
-  <details>
-  <summary>QuadTree Code</summary>
-  <div markdown="1">
-    
-  ```cpp
-
-    void SpaceDivideTree::BuildTree(std::shared_ptr<SectionNode> pNode)
-    {
-        if (SubDivide(pNode))
-        {
-            for (int iNode = 0; iNode < 4; ++iNode)
-                BuildTree(pNode->childNodeList[iNode]);
-        }
-    }
-    
-    bool SpaceDivideTree::SubDivide(std::shared_ptr<SectionNode> pNode)
-    {
-        if (pNode == nullptr) return false;
-    
-        auto& conerIndexList = pNode->cornerIndexList;
-        UINT width = terrain.lock()->rowNum;
-    
-        // 최대 깊이 한도로 제한한다.
-        if (maxDepth <= pNode->depth)
-        {
-            pNode->isLeafNode = true;
-            
-            UpdateVertexList(pNode);
-    
-            pNode->SetVertexBuffer();
-            pNode->SetBoundingBox();
-    
-            leafNodeMap.insert(std::make_pair(pNode->nodeIndex, pNode));
-    
-            return false;
-        }
-    
-        // 우상귀 = 좌측코너 + 스플릿크기
-        // 우하귀 = 우상귀 + ( 스플릿 크기 * 전체맵 가로크기 )
-    
-        UINT dwOffsetX = (conerIndexList[1] - conerIndexList[0]);
-        UINT dwOffsetZ = ((conerIndexList[2] - conerIndexList[0]) / width);
-    
-    	UINT dwWidthSplit = CheckSize(dwOffsetX);
-    	UINT dwHeightplit = CheckSize(dwOffsetZ);
-        UINT dwSplitCenter = (conerIndexList[0] + dwWidthSplit) + (dwHeightplit * width);
-    
-        UINT dwEdgeCenter[4];
-        dwEdgeCenter[0] = conerIndexList[0] + dwWidthSplit;
-        dwEdgeCenter[1] = conerIndexList[1] + dwHeightplit * width;
-        dwEdgeCenter[2] = conerIndexList[2] + dwWidthSplit;
-        dwEdgeCenter[3] = conerIndexList[0] + dwHeightplit * width;
-    
-        pNode->childNodeList.push_back(CreateNode(pNode, conerIndexList[0],
-            dwEdgeCenter[0],
-            dwEdgeCenter[3],
-            dwSplitCenter));
-    
-        pNode->childNodeList.push_back(CreateNode(pNode, dwEdgeCenter[0],
-    		conerIndexList[1],
-            dwSplitCenter,
-            dwEdgeCenter[1]));
-    
-        pNode->childNodeList.push_back(CreateNode(pNode, dwEdgeCenter[3],
-            dwSplitCenter,
-    		conerIndexList[2],
-            dwEdgeCenter[2]));
-    
-        pNode->childNodeList.push_back(CreateNode(pNode, dwSplitCenter,
-            dwEdgeCenter[1],
-            dwEdgeCenter[2],
-    		conerIndexList[3]));
-    
-        return true;
-    }
-
-  ```
-
-## FBX asset workflow
-
-모델 원본은 `Assets/Source`의 FBX만 사용합니다. MapTool의 Object UI에서 `Import FBX File`을 누르면 내장된 Assimp 기반 `AssetPipeline`이 선택한 FBX를 엔진 런타임 포맷으로 변환하고 `Res/Models`와 자산 레지스트리를 갱신합니다.
-
-파일 대화상자는 `DX_SOURCE_ROOT` 환경 변수를 우선 사용하고, 설정되지 않으면 `Assets/Source`만 사용합니다. 선언된 재질·텍스처가 없는 FBX는 자동 대체 없이 가져오기가 실패합니다. 기본 Manny 모델과 7개 애니메이션은 스크립트 없이 실행할 수 있도록 변환된 런타임 자산도 저장소에 포함합니다.
-  </div>
-  </details>
-  
-  <details>
-  <summary>Frustum Culling Code</summary>
-  <div markdown="1">
-    
-  ```cpp
-    
-    bool Collision::CubeToPlane(const Cube& cube, const Plane& plane)
-    {
-    	float fDist = 0.0f;
-    	float fPlaneToCenter = 0.0f;
-    	Vector3 vDir;
-    
-    	Vector3 axisVec[3];
-    	axisVec[0] = cube.axisVector[0]; axisVec[0].Normalize();
-    	axisVec[1] = cube.axisVector[1]; axisVec[1].Normalize();
-    	axisVec[2] = cube.axisVector[2]; axisVec[2].Normalize();
-    
-    	vDir = axisVec[0] * (cube.size.x * 0.5f);
-    	fDist += fabs(plane.normal.x * vDir.x + plane.normal.y * vDir.y + plane.normal.z * vDir.z);
-    	vDir = axisVec[1] * (cube.size.y * 0.5f);
-    	fDist += fabs(plane.normal.x * vDir.x + plane.normal.y * vDir.y + plane.normal.z * vDir.z);
-    	vDir = axisVec[2] * (cube.size.z * 0.5f);
-    	fDist += fabs(plane.normal.x * vDir.x + plane.normal.y * vDir.y + plane.normal.z * vDir.z);
-    
-    	fPlaneToCenter = plane.normal.x * cube.center.x + plane.normal.y * cube.center.y 
-    						+ plane.normal.z * cube.center.z + plane.normal.w;
-    
-    	if (fPlaneToCenter < -fDist)
-    		return false;
-    
-    	return true;
-    }
-
-  ```
-  </div>
-  </details>
-  QuadTree로 분할된 지형의 각 Node에 Obb 박스를 할당한 뒤 Plane과 Obb 충돌 연산을 통해 Draw할 Node를 선별합니다. 
-  </br></br>
-
-
-
-### 마우스 피킹 및 HeightMap 높이 조절, Texture Splatting
-![스크린샷 2024-05-08 221326](https://github.com/youwonsock/DX_Maptool/assets/46276141/286c92c6-c4c7-4896-8f9e-10062d9e1a43)
-![스크린샷 2024-05-08 221134](https://github.com/youwonsock/DX_Maptool/assets/46276141/079d9366-5c51-4b7f-a2d3-9f377b62cf41)
-Ray와 Node의 OBB 박스와 1차 검사 후 충돌한 Node의 Face와 검사해서 충돌한 Face를 찾은 뒤 HeightMap, Splatting을 수행합니다.
-
-
-
-### LOD
-![스크린샷 2024-05-08 234205](https://github.com/youwonsock/DX_Maptool/assets/46276141/8a2b56b9-affb-435a-a364-dd377329dd66)
-미리 레벨 별 IndexBuffer를 생성한 뒤 메인 카메라와의 거리에 따라 해당하는 IndexBuffer로 교체하여 Draw Call을 합니다. 
-
-
-
-### Animation, Instansing
-![스크린샷 2024-05-07 052204](https://github.com/youwonsock/DX_Maptool/assets/46276141/760739fd-58e9-43d2-8e7b-c13f05e6d444)
-모든 Object를 vector에 저장 뒤 같은 모델을 사용하는 인스턴스 별로 다시 나눠서 Draw합니다. 
-
-![스크린샷 2024-05-07 052413](https://github.com/youwonsock/DX_Maptool/assets/46276141/7b012611-386c-45b6-b570-06c5cfd4abc2)
-Texture에 최종 애니메이션 행렬을 저장 후 Shader에서 input데이터를 이용해 계산하는 방식으로 Skinning animation을 구현하였습니다.
-
-
-
-### Normal Mapping, Environment Mapping
-![스크린샷 2024-05-08 223249](https://github.com/youwonsock/DX_Maptool/assets/46276141/55003ea8-8d95-4903-a2ce-88db5de5e210)
-![스크린샷 2024-05-08 223921](https://github.com/youwonsock/DX_Maptool/assets/46276141/6789476e-6a57-4b2f-be32-18e1b7f931df)
-라이트 백터를 Tangent Space로 변환시킨 뒤 이미지에서 추출한 TBN을 이용해 세이더에서 처리합니다.
-
-
-
-### Depthmap Shadow
-![스크린샷 2024-05-08 232038](https://github.com/youwonsock/DX_Maptool/assets/46276141/88fbd932-9cb8-453e-b5c0-a52856288f08)
-
-### Save, Load
-
-  <details>
-  <summary>Frustum Save,Load Code</summary>
-  <div markdown="1">
-    
-  ```cpp
-    
-    void Terrain::SaveMapData(std::wstring mapDataPath)
-    {
-    	std::shared_ptr<FileUtils> file = std::make_shared<FileUtils>();
-    	file->Open(mapDataPath, FileMode::Write);
-    
-    	file->Write<std::string>(Utils::WStringToString(baseTexturePath));
-    	file->Write<std::string>(Utils::WStringToString(splattingDataPath));
-    	file->Write<std::string>(Utils::WStringToString(heightMapFilePath));
-    	file->Write<std::string>(Utils::WStringToString(sceneFilePath));
-    
-    	file->Write<float>(heightScale);
-    	file->Write<UINT>(rowNum);
-    	file->Write<UINT>(colNum);
-    	file->Write<int>(devideTreeDepth);
-    	file->Write<float>(cellDistance);
-    
-    	heightMap->SaveHeightMap(heightMapFilePath);
-    
-    	PathString alphaPath(heightMapFilePath.c_str());
-    	std::wstring alphaDrive = alphaPath.Drive;
-    	std::wstring alphaDir = alphaPath.Dir;
-    	std::wstring alphaFileName = alphaPath.Filename;
-    	std::wstring alphaTexPath = alphaDrive + alphaDir + alphaFileName + L"_alpha.png";
-    
-    	splatting->Save(splattingDataPath, alphaTexPath);
-    
-    	spaceDivideTree->SaveScene(sceneFilePath);
-    }
-    
-    void Terrain::LoadMapData(std::wstring mapDataPath)
-    {
-    	std::shared_ptr<FileUtils> file = std::make_shared<FileUtils>();
-    
-    	heightScale = mapDataDesc.heightScale;
-    	this->rowNum = mapDataDesc.rowNum;
-    	this->colNum = mapDataDesc.colNum;
-    	devideTreeDepth = mapDataDesc.devideTreeDepth;
-    	cellDistance = mapDataDesc.cellDistance;
-    
-        baseTexturePath = L"../../Res/Textures/Terrain/TEX_Terrain_Default.dds";
-    	splattingDataPath = L"../../Res/MapData/splattingData" + std::to_wstring(rowNum) + L".splattingData";
-    	heightMapFilePath = L"../../Res/MapData/heightMapTexture" + std::to_wstring(rowNum) + L".png";
-    	sceneFilePath = L"../../Res/MapData/sceneFile" + std::to_wstring(rowNum) + L".sceneData";
-    
-    	if (file->Open(mapDataPath, FileMode::Read))
-    	{
-    		std::string baseTexture = file->Read<std::string>();
-    		baseTexturePath = Utils::StringToWString(baseTexture);
-    
-    		std::string splattingData = file->Read<std::string>();
-    		splattingDataPath = Utils::StringToWString(splattingData);
-    
-    		std::string heightMap = file->Read<std::string>();
-    		heightMapFilePath = Utils::StringToWString(heightMap);
-    
-    		std::string scene = file->Read<std::string>();
-    		sceneFilePath = Utils::StringToWString(scene);
-    
-    		heightScale = file->Read<float>();
-    		rowNum = file->Read<UINT>();
-    		colNum = file->Read<UINT>();
-    		devideTreeDepth = file->Read<int>();
-    		cellDistance = file->Read<float>();
-    	}
-    
-    	// set resource, make picking, map renderer
-    	{
-    		shader = ResourceManager::GetInstance().Load<Shader>(L"MapToolShader", L"Shader/MapToolShader/MapToolShader.fx");
-    
-    		texture = ResourceManager::GetInstance().Load<Texture>(L"MapToolTexture", baseTexturePath, false);
-    		shader->GetSRV("DiffuseMap")->SetResource(texture->GetShaderResourceView().Get());
-    	}
-    
-    	// height map
-    	{
-    		heightMap->Init(rowNum, colNum, heightScale, heightMapFilePath);
-    
-    		// after height map create rowNum, colNum is power of 2 + 1
-    		rowCellNum = rowNum - 1;
-    		colCellNum = colNum - 1;
-    		vertexCount = rowNum * colNum;
-    		faceCount = rowCellNum * colCellNum * 2;
-    	}
-    
-    	// splatting
-    	{
-    		splatting->Init(splattingDataPath, rowNum, colNum);
-    	}
-    
-    	CreateVertexData();
-    	CreateIndexData();
-    
-    	// GenerateVertexNormal, make normal table;
-    	InitFaceNormal();
-    	GenNormalLookupTable();
-    	CalcPerVertexNormalsFastLookup();
-    
-    	// quad tree
-    	spaceDivideTree->Init(shared_from_this());
-    
-    	// init color
-    	splatting->SetVertexByTexture(vertices);
-    
-    	// create leaf node index list(for picking)
-    	CreateLeafNodeIndexList();
-    
-    	// init map renderer
-    	mapRenderer->Init();
-    }
-
-  ```
+- 기본 asset root: 실행 파일 기준으로 탐색되는 `Res`
+- 명시적 root: `--asset-root <path>` 또는 `DX_ASSET_ROOT`
+- registry: `Res/assets.registry`

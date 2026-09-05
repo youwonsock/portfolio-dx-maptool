@@ -1,9 +1,7 @@
 #pragma once
 
-class SpaceDivideTree;
-class ObjectManager;
-
-#include "DepthMapShadow.h"
+#include "Engine/Camera.h"
+#include "Engine/RenderTarget.h"
 
 class MapRenderer
 {
@@ -25,14 +23,30 @@ private:
 
 	std::shared_ptr<Mesh> box;
 
-	// 환경 매핑
+	// Environment-mapping marker mesh.
 	std::shared_ptr<Mesh> mappingMesh;
 
-	// Shadow map
-	DepthMapShadow depthMapShadow;
+	// Shadow map resources are private to the map renderer.
+	Matrix lightView = Matrix::Identity;
+	Matrix lightProj = Matrix::Identity;
+	Matrix textureMatrix = Matrix::Identity;
+	Matrix shadowMatrix = Matrix::Identity;
+	Camera shadowCamera;
+	UINT shadowResolution = 2048;
+	RenderTarget shadowRenderTarget;
 	bool normalMappingEnabled = true;
 	bool environmentMappingEnabled = true;
+	bool environmentProbeVisible = true;
+	float environmentProbeScale = 4.0f;
 	bool shadowEnabled = true;
+
+	bool InitShadow(const Cube& terrainBounds, const Vector3& lightDirection);
+	bool UpdateShadow(const Cube& terrainBounds, const Vector3& lightDirection);
+	void ReleaseShadow();
+	bool InitSkybox();
+	void ReleaseSkybox();
+	void RenderEnvironmentProbe();
+	void RenderSkybox();
 
 public:
 	void Update();
@@ -47,9 +61,13 @@ public:
 	ID3D11ShaderResourceView* GetShadowMapSrv() const;
 	void SetNormalMappingEnabled(bool enabled);
 	void SetEnvironmentMappingEnabled(bool enabled) { environmentMappingEnabled = enabled; }
+	void SetEnvironmentProbeVisible(bool visible) { environmentProbeVisible = visible; }
+	void SetEnvironmentProbeScale(float scale) { environmentProbeScale = scale; }
 	void SetShadowEnabled(bool enabled);
 	bool IsNormalMappingEnabled() const { return normalMappingEnabled; }
 	bool IsEnvironmentMappingEnabled() const { return environmentMappingEnabled; }
+	bool IsEnvironmentProbeVisible() const { return environmentProbeVisible; }
+	float GetEnvironmentProbeScale() const { return environmentProbeScale; }
 	bool IsShadowEnabled() const { return shadowEnabled; }
 
 	MapRenderer();

@@ -17,7 +17,7 @@ enum class ComponentType
 	Light,
 	Collider,
 
-	// temp for maptool
+	// MapTool terrain component.
 	Terrain,
 
 	FixedComponentCount,

@@ -1,6 +1,4 @@
 #pragma once
-#include "Pass.h"
-#include "Technique.h"
 #include "Struct.h"
 
 template <typename T>
@@ -8,9 +6,6 @@ class ConstantBuffer;
 
 class Shader : public std::enable_shared_from_this<Shader>, public ResourceBase
 {
-public:
-	friend struct Pass;
-
 public:
 	Shader();
 	Shader(std::wstring file);
@@ -54,8 +49,56 @@ public:
 	// resource base override
 	virtual bool Load(const std::wstring& path) override;
 private:
+	struct StateBlock
+	{
+		ComPtr<ID3D11RasterizerState> RSRasterizerState;
+		ComPtr<ID3D11BlendState> OMBlendState;
+		FLOAT OMBlendFactor[4]{};
+		UINT OMSampleMask = 0;
+		ComPtr<ID3D11DepthStencilState> OMDepthStencilState;
+		UINT OMStencilRef = 0;
+	};
+
+	struct PassData
+	{
+		std::wstring name;
+		ID3DX11EffectPass* pass = nullptr;
+		D3DX11_PASS_DESC desc{};
+
+		ComPtr<ID3D11InputLayout> inputLayout;
+		D3DX11_PASS_SHADER_DESC passVsDesc{};
+		D3DX11_EFFECT_SHADER_DESC effectVsDesc{};
+		std::vector<D3D11_SIGNATURE_PARAMETER_DESC> signatureDescs;
+
+		D3DX11_STATE_BLOCK_MASK stateblockMask{};
+		std::shared_ptr<StateBlock> stateBlock;
+
+		void Draw(UINT vertexCount, UINT startVertexLocation = 0);
+		void DrawIndexed(UINT indexCount, UINT startIndexLocation = 0, INT baseVertexLocation = 0);
+		void DrawInstanced(UINT vertexCountPerInstance, UINT instanceCount,
+			UINT startVertexLocation = 0, UINT startInstanceLocation = 0);
+		void DrawIndexedInstanced(UINT indexCountPerInstance, UINT instanceCount,
+			UINT startIndexLocation = 0, INT baseVertexLocation = 0,
+			UINT startInstanceLocation = 0);
+
+		void Dispatch(UINT x, UINT y, UINT z);
+
+	private:
+		void BeginDraw();
+		void EndDraw();
+	};
+
+	struct TechniqueData
+	{
+		std::wstring name;
+		D3DX11_TECHNIQUE_DESC desc{};
+		ComPtr<ID3DX11EffectTechnique> technique;
+		std::vector<PassData> passes;
+	};
+
 	bool InitEffect();
 	void Release();
+	PassData* FindPass(UINT technique, UINT pass) noexcept;
 	ComPtr<ID3D11InputLayout> CreateInputLayout(ComPtr<ID3DBlob> fxBlob, D3DX11_EFFECT_SHADER_DESC* effectVsDesc, std::vector<D3D11_SIGNATURE_PARAMETER_DESC>& params);
 
 private:
@@ -63,7 +106,7 @@ private:
 	ShaderDesc shaderDesc;
 	D3DX11_EFFECT_DESC effectDesc;
 	std::shared_ptr<StateBlock> initialStateBlock;
-	std::vector<Technique> techniques;
+	std::vector<TechniqueData> techniques;
 
 	std::shared_ptr<ConstantBuffer<GlobalDesc>> globalBuffer						= nullptr;
 	std::shared_ptr<ConstantBuffer<TransformDesc>> transformBuffer					= nullptr;

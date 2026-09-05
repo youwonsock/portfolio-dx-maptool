@@ -11,5 +11,4 @@ Light::~Light()
 
 void Light::Update()
 {
-	//RenderManager::GetInstance().PushLightData(lightDesc);
 }

@@ -57,13 +57,6 @@ void Scene::Render()
 
 void Scene::Render(const RenderContext& context)
 {
-	/*for (auto& gameObjects : gameObjectsMap)
-	{
-		for (auto& gameObject : gameObjects.second)
-			gameObject->Render();
-	}
-	return;*/
-
 	//instance render
 	std::vector<std::shared_ptr<GameObject>> temp;
 	Camera* camera = context.cullingCamera;

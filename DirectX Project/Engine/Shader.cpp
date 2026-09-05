@@ -22,6 +22,94 @@ Shader::~Shader()
 	Release();
 }
 
+void Shader::PassData::Draw(UINT vertexCount, UINT startVertexLocation)
+{
+	if (!pass || !Global::g_immediateContext)
+		return;
+	BeginDraw();
+	Global::g_immediateContext->Draw(vertexCount, startVertexLocation);
+	EndDraw();
+}
+
+void Shader::PassData::DrawIndexed(UINT indexCount, UINT startIndexLocation, INT baseVertexLocation)
+{
+	if (!pass || !Global::g_immediateContext)
+		return;
+	BeginDraw();
+	Global::g_immediateContext->DrawIndexed(indexCount, startIndexLocation, baseVertexLocation);
+	EndDraw();
+}
+
+void Shader::PassData::DrawInstanced(UINT vertexCountPerInstance, UINT instanceCount,
+	UINT startVertexLocation, UINT startInstanceLocation)
+{
+	if (!pass || !Global::g_immediateContext)
+		return;
+	BeginDraw();
+	Global::g_immediateContext->DrawInstanced(
+		vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation);
+	EndDraw();
+}
+
+void Shader::PassData::DrawIndexedInstanced(UINT indexCountPerInstance, UINT instanceCount,
+	UINT startIndexLocation, INT baseVertexLocation, UINT startInstanceLocation)
+{
+	if (!pass || !Global::g_immediateContext)
+		return;
+	BeginDraw();
+	Global::g_immediateContext->DrawIndexedInstanced(
+		indexCountPerInstance, instanceCount, startIndexLocation,
+		baseVertexLocation, startInstanceLocation);
+	EndDraw();
+}
+
+void Shader::PassData::BeginDraw()
+{
+	if (!pass || !Global::g_immediateContext)
+		return;
+
+	pass->ComputeStateBlockMask(&stateblockMask);
+	Global::g_immediateContext->IASetInputLayout(inputLayout.Get());
+	pass->Apply(0, Global::g_immediateContext.Get());
+}
+
+void Shader::PassData::EndDraw()
+{
+	if (!Global::g_immediateContext)
+		return;
+
+	if (stateblockMask.RSRasterizerState == 1 && stateBlock)
+		Global::g_immediateContext->RSSetState(stateBlock->RSRasterizerState.Get());
+
+	if (stateblockMask.OMDepthStencilState == 1 && stateBlock)
+		Global::g_immediateContext->OMSetDepthStencilState(
+			stateBlock->OMDepthStencilState.Get(), stateBlock->OMStencilRef);
+
+	if (stateblockMask.OMBlendState == 1 && stateBlock)
+		Global::g_immediateContext->OMSetBlendState(
+			stateBlock->OMBlendState.Get(), stateBlock->OMBlendFactor, stateBlock->OMSampleMask);
+
+	Global::g_immediateContext->HSSetShader(nullptr, nullptr, 0);
+	Global::g_immediateContext->DSSetShader(nullptr, nullptr, 0);
+	Global::g_immediateContext->GSSetShader(nullptr, nullptr, 0);
+}
+
+void Shader::PassData::Dispatch(UINT x, UINT y, UINT z)
+{
+	if (!pass || !Global::g_immediateContext)
+		return;
+
+	pass->Apply(0, Global::g_immediateContext.Get());
+	Global::g_immediateContext->Dispatch(x, y, z);
+
+	ID3D11ShaderResourceView* nullResource[1] = { nullptr };
+	Global::g_immediateContext->CSSetShaderResources(0, 1, nullResource);
+
+	ID3D11UnorderedAccessView* nullUav[1] = { nullptr };
+	Global::g_immediateContext->CSSetUnorderedAccessViews(0, 1, nullUav, nullptr);
+	Global::g_immediateContext->CSSetShader(nullptr, nullptr, 0);
+}
+
 std::wstring Shader::GetFile()
 {
 	return file; 
@@ -52,7 +140,7 @@ bool Shader::InitEffect()
 		return false;
 	for (UINT t = 0; t < effectDesc.Techniques; t++)
 	{
-		Technique technique;
+		TechniqueData technique;
 		technique.technique = shaderDesc.effect->GetTechniqueByIndex(t);
 		if (!technique.technique || FAILED(technique.technique->GetDesc(&technique.desc)))
 			return false;
@@ -60,7 +148,7 @@ bool Shader::InitEffect()
 
 		for (UINT p = 0; p < technique.desc.Passes; p++)
 		{
-			Pass pass;
+			PassData pass;
 			pass.pass = technique.technique->GetPassByIndex(p);
 			if (!pass.pass || FAILED(pass.pass->GetDesc(&pass.desc)) ||
 				FAILED(pass.pass->GetVertexShaderDesc(&pass.passVsDesc)) ||
@@ -279,27 +367,41 @@ ComPtr<ID3D11InputLayout> Shader::CreateInputLayout(ComPtr<ID3DBlob> fxBlob, D3D
 
 void Shader::Draw(UINT technique, UINT pass, UINT vertexCount, UINT startVertexLocation)
 {
-	techniques[technique].passes[pass].Draw(vertexCount, startVertexLocation);
+	if (auto* passData = FindPass(technique, pass))
+		passData->Draw(vertexCount, startVertexLocation);
 }
 
 void Shader::DrawIndexed(UINT technique, UINT pass, UINT indexCount, UINT startIndexLocation, INT baseVertexLocation)
 {
-	techniques[technique].passes[pass].DrawIndexed(indexCount, startIndexLocation, baseVertexLocation);
+	if (auto* passData = FindPass(technique, pass))
+		passData->DrawIndexed(indexCount, startIndexLocation, baseVertexLocation);
 }
 
 void Shader::DrawInstanced(UINT technique, UINT pass, UINT vertexCountPerInstance, UINT instanceCount, UINT startVertexLocation, UINT startInstanceLocation)
 {
-	techniques[technique].passes[pass].DrawInstanced(vertexCountPerInstance, instanceCount, startVertexLocation, startInstanceLocation);
+	if (auto* passData = FindPass(technique, pass))
+		passData->DrawInstanced(vertexCountPerInstance, instanceCount,
+			startVertexLocation, startInstanceLocation);
 }
 
 void Shader::DrawIndexedInstanced(UINT technique, UINT pass, UINT indexCountPerInstance, UINT instanceCount, UINT startIndexLocation, INT baseVertexLocation, UINT startInstanceLocation)
 {
-	techniques[technique].passes[pass].DrawIndexedInstanced(indexCountPerInstance, instanceCount, startIndexLocation, baseVertexLocation, startInstanceLocation);
+	if (auto* passData = FindPass(technique, pass))
+		passData->DrawIndexedInstanced(indexCountPerInstance, instanceCount,
+			startIndexLocation, baseVertexLocation, startInstanceLocation);
 }
 
 void Shader::Dispatch(UINT technique, UINT pass, UINT x, UINT y, UINT z)
 {
-	techniques[technique].passes[pass].Dispatch(x, y, z);
+	if (auto* passData = FindPass(technique, pass))
+		passData->Dispatch(x, y, z);
+}
+
+Shader::PassData* Shader::FindPass(UINT technique, UINT pass) noexcept
+{
+	if (technique >= techniques.size() || pass >= techniques[technique].passes.size())
+		return nullptr;
+	return &techniques[technique].passes[pass];
 }
 
 ComPtr<ID3DX11EffectVariable> Shader::GetVariable(std::string name)

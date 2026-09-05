@@ -43,19 +43,19 @@
     <Filter Include="소스 파일\Renderer">
       <UniqueIdentifier>{531ba9f4-f949-4ed3-8155-7502d1485623}</UniqueIdentifier>
     </Filter>
+    <Filter Include="소스 파일\Diagnostics">
+      <UniqueIdentifier>{ad5a9d98-0a5f-44af-9e1a-24c61136f22b}</UniqueIdentifier>
+    </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
-    <ClInclude Include="WinMain.h">
-      <Filter>소스 파일\Main</Filter>
-    </ClInclude>
     <ClInclude Include="DebugDrawer.h">
       <Filter>소스 파일\Renderer</Filter>
     </ClInclude>
-    <ClInclude Include="PortfolioDiagnostics.h">
-      <Filter>소스 파일\Renderer</Filter>
+    <ClInclude Include="Diagnostics\PortfolioDiagnostics.h">
+      <Filter>소스 파일\Diagnostics</Filter>
     </ClInclude>
     <ClInclude Include="MapTool.h">
       <Filter>소스 파일\Main</Filter>
@@ -66,16 +66,10 @@
     <ClInclude Include="SectionNode.h">
       <Filter>소스 파일\MapToolClasses\Tree</Filter>
     </ClInclude>
-    <ClInclude Include="SkyBox.h">
-      <Filter>소스 파일\MapToolClasses\Map</Filter>
-    </ClInclude>
     <ClInclude Include="HeightMap.h">
       <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
     </ClInclude>
     <ClInclude Include="Splatting.h">
-      <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
-    </ClInclude>
-    <ClInclude Include="Picking.h">
       <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
     </ClInclude>
     <ClInclude Include="StaticLOD.h">
@@ -89,9 +83,6 @@
     </ClInclude>
     <ClInclude Include="MapRenderer.h">
       <Filter>소스 파일\Renderer</Filter>
-    </ClInclude>
-    <ClInclude Include="DepthMapShadow.h">
-      <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
@@ -110,16 +101,10 @@
     <ClCompile Include="SpaceDivideTree.cpp">
       <Filter>소스 파일\MapToolClasses\Tree</Filter>
     </ClCompile>
-    <ClCompile Include="SkyBox.cpp">
-      <Filter>소스 파일\MapToolClasses\Map</Filter>
-    </ClCompile>
     <ClCompile Include="HeightMap.cpp">
       <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
     </ClCompile>
     <ClCompile Include="Splatting.cpp">
-      <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
-    </ClCompile>
-    <ClCompile Include="Picking.cpp">
       <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
     </ClCompile>
     <ClCompile Include="StaticLOD.cpp">
@@ -128,14 +113,14 @@
     <ClCompile Include="Terrain.cpp">
       <Filter>소스 파일\Component</Filter>
     </ClCompile>
+    <ClCompile Include="Diagnostics\TerrainDebugView.cpp">
+      <Filter>소스 파일\Diagnostics</Filter>
+    </ClCompile>
     <ClCompile Include="ObjectManager.cpp">
       <Filter>소스 파일\MapToolClasses\ObjectSpawner</Filter>
     </ClCompile>
     <ClCompile Include="MapRenderer.cpp">
       <Filter>소스 파일\Renderer</Filter>
-    </ClCompile>
-    <ClCompile Include="DepthMapShadow.cpp">
-      <Filter>소스 파일\MapToolClasses\Terrain Class</Filter>
     </ClCompile>
     <ClCompile Include="WinMain.cpp">
       <Filter>소스 파일\Main</Filter>

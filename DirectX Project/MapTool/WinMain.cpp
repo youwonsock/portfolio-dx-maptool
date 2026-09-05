@@ -1,5 +1,4 @@
 #include "pch.h"
-#include "WinMain.h"
 
 #include "MapTool.h"
 #include "DXCore/AssetLocator.h"

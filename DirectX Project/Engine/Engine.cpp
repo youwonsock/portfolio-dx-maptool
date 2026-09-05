@@ -84,10 +84,6 @@ bool Engine::EngineInit()
 	return true;
 }
 
-/// <summary>
-/// not implemented	
-/// </summary>
-/// <returns></returns>
 bool Engine::EngineFixedUpdate()
 {
 	if (app != nullptr)

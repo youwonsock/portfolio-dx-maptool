@@ -1,10 +1,10 @@
 #pragma once
 
 #include "DXCore/MapDocument.h"
-#include "PortfolioDiagnostics.h"
+#include "Diagnostics/PortfolioDiagnostics.h"
 
 class SpaceDivideTree;
-class Picking;
+class SectionNode;
 class HeightMap;
 class Splatting;
 class MapRenderer;
@@ -41,7 +41,12 @@ private:
 	std::string baseTextureAssetId = "TEX_Terrain_Default";
 	std::shared_ptr<Texture> retiredBaseTexture;
 	std::string statusMessage;
+	std::vector<UINT> updateVertexIdxList;
+	std::vector<SHORT> updateNodeIdxList;
 	bool ready = false;
+	bool save = false;
+	bool load = false;
+	bool create = false;
 
 	PortfolioEvidenceView evidenceView = PortfolioEvidenceView::QuadTree;
 	PortfolioEvidenceView preparedEvidenceView = PortfolioEvidenceView::Count;
@@ -82,8 +87,17 @@ private:
 		bool cameraValid = false;
 		bool normalMappingEnabled = true;
 		bool environmentMappingEnabled = true;
+		bool environmentProbeVisible = true;
+		float environmentProbeScale = 4.0f;
 		bool shadowEnabled = true;
 		UINT shaderPass = 0;
+	};
+
+	struct TerrainPickHit
+	{
+		std::shared_ptr<SectionNode> node;
+		Vector3 point = Vector3::Zero;
+		float distance = 0.0f;
 	};
 
 	EvidenceSessionSnapshot evidenceSnapshot;
@@ -120,7 +134,6 @@ public:
 
 	std::shared_ptr<HeightMap> heightMap;
 	std::shared_ptr<Splatting> splatting;
-	std::shared_ptr<Picking> picking;
 	std::shared_ptr<SpaceDivideTree> spaceDivideTree;
 
 	std::shared_ptr<MapRenderer> mapRenderer;
@@ -136,6 +149,9 @@ private:
 	Vector3 ComputeFaceNormal(DWORD dwIndex0, DWORD dwIndex1, DWORD dwIndex2);
 	void CreateLeafNodeIndexList();
 	Cube ComputeTerrainBounds() const;
+	std::optional<TerrainPickHit> FindTerrainHit(const Ray& ray) const;
+	bool CollectBrushSelection(const Vector3& centerPos, float findRange,
+		const std::shared_ptr<SectionNode>& pickNode);
 
 	// calc function
 	void CalcVertexColor(Vector3 vLightDir);

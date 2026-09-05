@@ -92,25 +92,20 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="DepthMapShadow.h" />
     <ClInclude Include="DebugDrawer.h" />
     <ClInclude Include="HeightMap.h" />
     <ClInclude Include="MapTool.h" />
     <ClInclude Include="ObjectManager.h" />
     <ClInclude Include="pch.h" />
-    <ClInclude Include="Picking.h" />
     <ClInclude Include="MapRenderer.h" />
-    <ClInclude Include="PortfolioDiagnostics.h" />
     <ClInclude Include="SectionNode.h" />
-    <ClInclude Include="SkyBox.h" />
     <ClInclude Include="SpaceDivideTree.h" />
     <ClInclude Include="Splatting.h" />
     <ClInclude Include="StaticLOD.h" />
     <ClInclude Include="Terrain.h" />
-    <ClInclude Include="WinMain.h" />
+    <ClInclude Include="Diagnostics\PortfolioDiagnostics.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="DepthMapShadow.cpp" />
     <ClCompile Include="DebugDrawer.cpp" />
     <ClCompile Include="HeightMap.cpp" />
     <ClCompile Include="MapTool.cpp" />
@@ -119,14 +114,13 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
     </ClCompile>
-    <ClCompile Include="Picking.cpp" />
     <ClCompile Include="MapRenderer.cpp" />
     <ClCompile Include="SectionNode.cpp" />
-    <ClCompile Include="SkyBox.cpp" />
     <ClCompile Include="SpaceDivideTree.cpp" />
     <ClCompile Include="Splatting.cpp" />
     <ClCompile Include="StaticLOD.cpp" />
     <ClCompile Include="Terrain.cpp" />
+    <ClCompile Include="Diagnostics\TerrainDebugView.cpp" />
     <ClCompile Include="WinMain.cpp" />
   </ItemGroup>
   <ItemGroup>
