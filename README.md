@@ -1,10 +1,13 @@
-# DX_MapTool
+# DirectX 11 MapTool
 
-DirectX 11 기반의 Terrain 편집·오브젝트 배치·렌더링 기능을 하나의 에디터에서 구현한 포트폴리오 프로젝트입니다.
+DirectX 11로 만든 지형 편집 도구입니다. Terrain 편집, 오브젝트 배치, 렌더링 기능을 한 에디터에서 다룹니다. DirectX 11 강의를 기반으로 진행한 1인 프로젝트이며, 구조는 직접 설계하고 고쳐 가며 만들었습니다.
+
+<img src="Docs/Images/feature-heightmap.png" alt="브러시로 Terrain 높이를 편집하는 MapTool 화면" width="75%">
 
 ## 목차
 
 - [프로젝트 개요](#프로젝트-개요)
+- [개발 과정](#개발-과정)
 - [프로젝트 요약](#프로젝트-요약)
 - [사용 기술](#사용-기술)
 - [클래스 구조 UML](#클래스-구조-uml)
@@ -15,15 +18,26 @@ DirectX 11 기반의 Terrain 편집·오브젝트 배치·렌더링 기능을 �
 
 | 항목 | 내용 |
 | --- | --- |
-| 개발 인원 | 1명 — 유원석 (You Won Sock) |
+| 개발 형태 | 1인 프로젝트 — 강의 기반으로 진행, 구조는 직접 설계·수정 |
+| 개발자 | 유원석 (You Won Sock) |
 | GitHub | [youwonsock](https://github.com/youwonsock) |
 | 이메일 | qazwsx233434@gmail.com |
-| 개발 기간 | 2023.12 ~ 2024.02 |
+| 개발 기간 | 2023.11 ~ 2024.01, 2026.08 ~ 09 재정리 (커밋 이력 기준) |
 | 프로젝트 목적 | DirectX 11 기반 Terrain/Map Editor 구현 및 실시간 렌더링 기술 검증 |
 | 개발 언어 | C++20, HLSL |
 | 개발 도구 | Visual Studio 2022, MSVC v143 (`14.44.35207`), Windows 10/11 SDK |
 | 그래픽 API | Direct3D 11, Effects11 |
 | 주요 라이브러리 | ImGui, ImGuiFileDialog, Assimp, DirectXTex, DirectXMath, stb |
+
+## 개발 과정
+
+커밋 이력을 기준으로 세 구간으로 나뉩니다.
+
+| 기간 | 내용 |
+| --- | --- |
+| 2023.11 ~ 12 초 | 강의 진도에 맞춰 엔진 기반을 만들었습니다. 버퍼와 셰이더 기초, 조명과 머티리얼, Assimp 메시 로딩, 애니메이션, ImGui 연동 순서입니다. |
+| 2023.12 ~ 2024.01 | `MapTool` 프로젝트를 추가하고 지형 편집 기능을 만들었습니다. HeightMap, Frustum Culling, Picking, Splatting, LOD, 인스턴싱, SkyBox와 환경 매핑, 그림자 순서입니다. |
+| 2026.08 ~ 09 | 에셋 파이프라인(`AssetPipeline`)과 에셋 경로·맵 저장 계층(`DXCore`)을 새로 나누고, 필수 에셋이 없으면 바로 실패하도록 정책을 정리했습니다. |
 
 ## 프로젝트 요약
 
@@ -46,7 +60,7 @@ MapTool은 지형을 생성·편집하고 오브젝트를 배치하면서 Terrai
 
 ### DXCore
 
-`AssetLocator`와 registry로 에셋 ID를 경로로 변환하고, `MapDocument`와 `BinaryIO`로 Terrain 설정·height·splat·오브젝트 기록을 저장합니다. 현재 DXMP v3를 사용하며 기존 legacy map 입력도 호환 경로에서 처리합니다.
+`AssetLocator`와 registry로 에셋 ID를 경로로 변환하고, `MapDocument`와 `BinaryIO`로 Terrain 설정·height·splat·오브젝트 기록을 저장합니다. 저장 형식은 DXMP v3이고, 이전 형식의 맵 파일도 읽습니다.
 
 ### AssetPipeline
 
@@ -66,7 +80,7 @@ Terrain 편집 UI, Object UI, 파일 대화상자와 에셋 선택·배치 인�
 
 ## 클래스 구조 UML
 
-클래스 구조의 원본은 [`UML.plantuml`](UML.plantuml)에서 관리합니다. 현재 구조에서 핵심 소유 관계는 다음과 같습니다.
+클래스 구조의 원본은 [`UML.plantuml`](UML.plantuml)에 있습니다. 핵심 소유 관계는 다음과 같습니다.
 
 - `Terrain` → `HeightMap`, `Splatting`, `SpaceDivideTree`, `MapRenderer`
 - `SpaceDivideTree` → `SectionNode`, `StaticLOD`, `ObjectManager`
@@ -92,6 +106,8 @@ Terrain 편집 UI, Object UI, 파일 대화상자와 에셋 선택·배치 인�
 
 ### QuadTree 공간 분할
 
+코드: [`SpaceDivideTree.cpp`](DirectX%20Project/MapTool/SpaceDivideTree.cpp), [`SectionNode.cpp`](DirectX%20Project/MapTool/SectionNode.cpp)
+
 **목적**
 
 Terrain을 계층적인 node로 나누어 필요한 영역만 갱신·렌더링하고, 공간 분할 결과를 시각적으로 확인합니다.
@@ -107,6 +123,8 @@ Terrain을 계층적인 node로 나누어 필요한 영역만 갱신·렌더링�
 
 ### Frustum Culling
 
+코드: [`SpaceDivideTree.cpp`](DirectX%20Project/MapTool/SpaceDivideTree.cpp), [`Camera.cpp`](DirectX%20Project/Engine/Camera.cpp)
+
 **목적**
 
 카메라 화면에 포함되는 Terrain node만 제출하고 화면 밖 node를 제외하는 과정을 시각적으로 보여줍니다.
@@ -121,6 +139,8 @@ Terrain을 계층적인 node로 나누어 필요한 영역만 갱신·렌더링�
 <img src="Docs/Images/feature-frustum-culling.png" alt="Frustum Culling" width="75%">
 
 ### Mouse Picking 및 HeightMap 편집
+
+코드: [`Terrain.cpp`](DirectX%20Project/MapTool/Terrain.cpp), [`HeightMap.cpp`](DirectX%20Project/MapTool/HeightMap.cpp)
 
 **목적**
 
@@ -138,6 +158,8 @@ Terrain을 계층적인 node로 나누어 필요한 영역만 갱신·렌더링�
 
 ### Texture Splatting
 
+코드: [`Splatting.cpp`](DirectX%20Project/MapTool/Splatting.cpp), [`MapToolShader.fx`](Res/Shader/MapToolShader/MapToolShader.fx)
+
 **목적**
 
 Terrain 표면에 여러 재질 레이어를 혼합하고 브러시로 영역별 weight를 편집합니다.
@@ -147,11 +169,13 @@ Terrain 표면에 여러 재질 레이어를 혼합하고 브러시로 영역별
 - RGBA 채널을 Grass, Dirt, Rock, Sand 레이어의 weight로 사용합니다.
 - shader가 base texture와 4개 splat layer를 weight에 따라 혼합합니다.
 - picking으로 선택한 Terrain 영역의 alpha 데이터를 갱신합니다.
-- 빠른 재생성을 위해 `513×513` 정점 Terrain과 depth `4`를 사용합니다.
+- 데모 구성은 `513×513` 정점 Terrain과 depth `4`를 사용합니다.
 
 <img src="Docs/Images/feature-texture-splatting.png" alt="Texture Splatting" width="75%">
 
 ### LOD 및 Edge Stitching
+
+코드: [`StaticLOD.cpp`](DirectX%20Project/MapTool/StaticLOD.cpp), [`SpaceDivideTree.cpp`](DirectX%20Project/MapTool/SpaceDivideTree.cpp)
 
 **목적**
 
@@ -168,6 +192,8 @@ Terrain 표면에 여러 재질 레이어를 혼합하고 브러시로 영역별
 
 ### GPU Instancing + Animation
 
+코드: [`InstancingManager.cpp`](DirectX%20Project/Engine/InstancingManager.cpp), [`ObjectShader.fx`](Res/Shader/MapToolShader/ObjectShader.fx)
+
 **목적**
 
 같은 모델을 여러 개 렌더링하면서 인스턴스별 애니메이션 상태를 GPU에서 처리합니다.
@@ -176,13 +202,15 @@ Terrain 표면에 여러 재질 레이어를 혼합하고 브러시로 영역별
 
 - `InstancingManager`가 같은 모델의 GameObject를 하나의 instance group으로 묶습니다.
 - 중앙 평지에 Knight 1024개를 생성합니다.
-- `idle`, `run`, `slash`, `Knight` clip을 재현 가능한 순서로 분산해 인스턴스별 동작을 다르게 합니다.
+- `idle`, `run`, `slash`, `Knight` clip을 인스턴스마다 다르게 배정합니다.
 - animated model은 `MAX_MODEL_INSTANCE=500` 단위로 `500+500+24` 세 chunk를 렌더링합니다.
 - animation transform texture와 instancing buffer를 사용해 skinning 데이터를 GPU에 전달합니다.
 
 <img src="Docs/Images/feature-gpu-instancing-animation.png" alt="GPU Instancing 및 Animation" width="75%">
 
 ### Normal Mapping
+
+코드: [`ObjectShader.fx`](Res/Shader/MapToolShader/ObjectShader.fx)
 
 **목적**
 
@@ -192,12 +220,14 @@ Terrain 표면에 여러 재질 레이어를 혼합하고 브러시로 영역별
 
 - FBX에서 tangent 데이터를 가져와 tangent-space basis를 구성합니다.
 - shader에서 TBN을 통해 normal texture를 world/light 계산에 사용합니다.
-- material에 선언된 normal/specular texture만 binding하며, 생략된 선택 슬롯은 정상적인 미사용 상태로 표시합니다.
+- material에 선언된 normal/specular texture만 binding합니다.
 - 데모 구성은 서로 다른 yaw를 가진 Knight 3개를 사용합니다.
 
 <img src="Docs/Images/feature-normal-mapping.png" alt="Normal Mapping" width="75%">
 
 ### Environment Mapping
+
+코드: [`MapRenderer.cpp`](DirectX%20Project/MapTool/MapRenderer.cpp), [`SkyBox.fx`](Res/Shader/MapToolShader/SkyBox.fx)
 
 **목적**
 
@@ -208,11 +238,13 @@ cubemap을 이용해 반사·굴절 물체가 주변 환경을 샘플링하도�
 - `ENV_FantasySky_01` cubemap을 reflection/refraction 방향으로 샘플링합니다.
 - Fresnel 계수로 반사와 굴절 결과를 혼합합니다.
 - SkyBox와 Environment Mapping probe는 `MapRenderer`가 함께 소유합니다.
-- probe 구체는 환경 매핑 데모 장면에서 확인하기 쉽도록 확대됩니다.
+- 데모 장면에서는 반사를 확인하기 쉽게 probe 구체를 크게 그립니다.
 
 <img src="Docs/Images/feature-environment-mapping.png" alt="Environment Mapping" width="75%">
 
 ### Depth-map Shadow
+
+코드: [`MapRenderer.cpp`](DirectX%20Project/MapTool/MapRenderer.cpp)
 
 **목적**
 
