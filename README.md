@@ -41,7 +41,7 @@ DirectX 11로 만든 지형 편집 도구입니다. Terrain 편집, 오브젝트
 
 ## 프로젝트 요약
 
-MapTool은 지형을 생성·편집하고 오브젝트를 배치하면서 Terrain 렌더링에 필요한 공간 분할, 컬링, LOD, 쉐이딩, 그림자, 애니메이션, 인스턴싱 기능을 하나의 에디터에서 확인할 수 있도록 구성했습니다.
+MapTool은 지형을 만들고 고치며 오브젝트를 배치하는 에디터입니다. Terrain 렌더링에 필요한 공간 분할, 컬링, LOD, 쉐이딩, 그림자, 애니메이션, 인스턴싱의 결과를 같은 화면에서 확인할 수 있습니다.
 
 주요 작업 흐름은 다음과 같습니다.
 
@@ -268,7 +268,7 @@ cubemap을 이용해 반사·굴절 물체가 주변 환경을 샘플링하도�
 - Windows 10/11 SDK
 - Git LFS가 설치된 정상 clone
 
-Assimp, DirectXTex, Effects11 및 관련 native dependency는 [`ThirdParty/README.md`](ThirdParty/README.md)에 포함되어 있습니다. 정상적인 Git LFS clone 이후에는 package restore나 네트워크 다운로드가 필요하지 않습니다.
+Assimp, DirectXTex, Effects11과 그 의존 라이브러리는 `ThirdParty` 폴더에 들어 있고, 구성은 [`ThirdParty/README.md`](ThirdParty/README.md)에 적었습니다. 정상적인 Git LFS clone 이후에는 package restore나 네트워크 다운로드가 필요하지 않습니다.
 
 ### Visual Studio
 
